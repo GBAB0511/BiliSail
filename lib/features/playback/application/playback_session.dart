@@ -248,6 +248,7 @@ class PlaybackSession extends ChangeNotifier {
   _FeaturedPausedEngine? _featuredPaused;
   ({(VideoId, String) clip, PlayerEngine engine})? _featuredClaimed;
   bool _featuredWaitingForPanel = false;
+  bool _featuredWaitingForBuffer = false;
   Future<void>? _retiringEngine;
   final CardPreviewPlayback? cardPreviews;
   Timer? _recoveryTimer;
@@ -829,6 +830,7 @@ class PlaybackSession extends ChangeNotifier {
     ContentPlaybackTarget? target,
     String? title,
     bool visible = true,
+    bool featured = false,
     Duration? position,
     RecommendationPlaybackContext? recommendation,
   }) async {
@@ -923,6 +925,12 @@ class PlaybackSession extends ChangeNotifier {
         ? nextIntent.playing
         : null;
     if (nextPlaying != null) _nextSourceIntent = null;
+    final defaultPlaying = switch (target) {
+      LivePlaybackTarget() => true,
+      _ when featured => _settings.featuredAutoPlay,
+      _ when sameOwner => _desiredPlaying,
+      _ => _settings.autoPlay,
+    };
     await _open(
       video,
       selected,
@@ -946,8 +954,7 @@ class PlaybackSession extends ChangeNotifier {
       desiredPlaying:
           (switchingInteractiveNode ? true : nextPlaying) ??
           restored?.desiredPlaying ??
-          (target is LivePlaybackTarget ||
-              (sameOwner ? _desiredPlaying : _settings.autoPlay)),
+          defaultPlaying,
       rate:
           restored?.rate ?? _rateMemory.rateFor(_settings.defaultPlaybackRate),
       volume:
@@ -1144,6 +1151,7 @@ class PlaybackSession extends ChangeNotifier {
       featuredProfile,
     );
     _featuredPlaying = null;
+    _featuredWaitingForBuffer = false;
     final generation = ++_generation;
     _cancelRecovery();
     if (_interruptedGeneration != null) unawaited(_releaseAudioFocus());
@@ -1619,7 +1627,6 @@ class PlaybackSession extends ChangeNotifier {
         _ensureComments(snapshot.position);
       }
       _finishFeaturedSwipePreview(nextFeaturedClip);
-      _prepareFeaturedNeighbor();
       final cacheLimits = _settings.playbackCacheLimits(live: isLive);
       if (openedAudioOutput != _settings.androidAudioOutput) {
         await _applyAndroidAudioOutput(_settings.androidAudioOutput);
@@ -1646,6 +1653,7 @@ class PlaybackSession extends ChangeNotifier {
       if (nextFeaturedClip != null && _featuredOwner != null) {
         _featuredPlaying = (nextFeaturedClip, featuredProfile);
         _captureOwner();
+        _prepareFeaturedNeighbor();
       }
       _notify();
       mediaReady.complete(true);
@@ -1802,6 +1810,9 @@ class PlaybackSession extends ChangeNotifier {
         value.phase == PlaybackPhase.ended &&
         snapshots.value.phase != PlaybackPhase.ended;
     snapshots.value = value;
+    if (_featuredWaitingForBuffer && _canStartFeaturedPreparation(value)) {
+      _prepareFeaturedNeighbor();
+    }
     if (previous.duration != value.duration && value.duration > Duration.zero) {
       unawaited(ensureHighEnergy());
     }
@@ -2929,6 +2940,7 @@ class PlaybackSession extends ChangeNotifier {
     if (allowed) {
       _prepareFeaturedNeighbor();
     } else {
+      _featuredWaitingForBuffer = false;
       _cancelFeaturedComments();
       unawaited(featuredStandby?.clear(owner: this));
       _featuredSwipePreview = null;
@@ -3510,6 +3522,7 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> stop({bool clearCheckpoints = true}) async {
+    _featuredWaitingForBuffer = false;
     _featuredPresentation = null;
     // Swiping can unmount the previous panel before the selected card's
     // delayed details arrive. Retain its prepared engine through that gap.

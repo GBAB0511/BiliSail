@@ -232,6 +232,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                 recommendation: _recommendation,
                 target: widget.target,
                 title: widget.title,
+                featured: _isFeatured,
                 position: _takeLinkPosition(),
               ),
             );
@@ -263,6 +264,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             target: widget.target,
             title: widget.title,
             visible: _active,
+            featured: _isFeatured,
             position: _takeLinkPosition(),
           ),
         );
@@ -379,6 +381,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             target: widget.target,
             title: widget.title,
             visible: _active,
+            featured: _isFeatured,
             position: _takeLinkPosition(),
           ),
         );
@@ -2012,6 +2015,13 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     final featuredNavigation = featured == null
         ? null
         : FeaturedNavigationScope.maybeOf(context);
+    final restoreFeaturedBottomNavigation =
+        featuredNavigation != null &&
+            featuredNavigation.placement ==
+                FeaturedNavigationPlacement.bottom &&
+            !featuredNavigation.visible
+        ? featuredNavigation.onToggle
+        : null;
     final workspaceNavigationOverride = featured?.showWorkspaceNavigation;
     final onOpenDetails = featured?.onOpenDetails;
     final infoToggle = featuredNavigation != null
@@ -2114,19 +2124,21 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                           return Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (showNavigation ||
+                              if (restoreFeaturedBottomNavigation != null ||
+                                  showNavigation ||
                                   (widget.fullScreen &&
                                       Theme.of(context).platform ==
                                           TargetPlatform.iOS))
-                                IconButton(
-                                  key: const ValueKey('player-back'),
-                                  tooltip: '返回',
-                                  onPressed: widget.fullScreen
-                                      ? _toggleFullScreen
-                                      : actions == null
-                                      ? null
-                                      : () => widget.onNavigate(actions.onBack),
-                                  icon: const Icon(Icons.arrow_back_rounded),
+                                PlaybackBackButton(
+                                  onPressed:
+                                      restoreFeaturedBottomNavigation ??
+                                      (widget.fullScreen
+                                          ? _toggleFullScreen
+                                          : actions == null
+                                          ? null
+                                          : () => widget.onNavigate(
+                                              actions.onBack,
+                                            )),
                                 ),
                               if (showNavigation)
                                 IconButton(
@@ -2480,26 +2492,30 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                       request: _appVisible
                                           ? _viewerRequest(session)
                                           : null,
-                                      builder: (viewers) => _controlsVisibility(
-                                        visible: controls,
-                                        hoverRegion: 'title',
-                                        retainDynamicPress: true,
-                                        child: _PlayerTopBar(
-                                          navigation: widget.navigation,
-                                          workspaceNavigationOverride:
-                                              workspaceNavigationOverride,
-                                          onOpenDetails: onOpenDetails,
-                                          smallWindow: smallWindow,
-                                          showSleepTimer: !layout.compact,
-                                          onMenuChanged: _onControlsMenuChanged,
-                                          onMore: _openMoreDialog,
-                                          fullScreen: widget.fullScreen,
-                                          onExitFullScreen: _toggleFullScreen,
-                                          onNavigate: widget.onNavigate,
-                                          viewers: smallWindow ? null : viewers,
-                                          session: session,
-                                          onSettings: _openSettings,
-                                        ),
+                                      builder: (viewers) => _PlayerTopBar(
+                                        wrapControls: (child) =>
+                                            _controlsVisibility(
+                                              visible: controls,
+                                              hoverRegion: 'title',
+                                              retainDynamicPress: true,
+                                              child: child,
+                                            ),
+                                        navigation: widget.navigation,
+                                        workspaceNavigationOverride:
+                                            workspaceNavigationOverride,
+                                        onRestoreFeaturedBottomNavigation:
+                                            restoreFeaturedBottomNavigation,
+                                        onOpenDetails: onOpenDetails,
+                                        smallWindow: smallWindow,
+                                        showSleepTimer: !layout.compact,
+                                        onMenuChanged: _onControlsMenuChanged,
+                                        onMore: _openMoreDialog,
+                                        fullScreen: widget.fullScreen,
+                                        onExitFullScreen: _toggleFullScreen,
+                                        onNavigate: widget.onNavigate,
+                                        viewers: smallWindow ? null : viewers,
+                                        session: session,
+                                        onSettings: _openSettings,
                                       ),
                                     ),
                                     if (session.error case final String error)
@@ -4239,8 +4255,10 @@ class _PlayerRateButton extends StatelessWidget {
 
 class _PlayerTopBar extends StatelessWidget {
   const _PlayerTopBar({
+    required this.wrapControls,
     required this.navigation,
     required this.workspaceNavigationOverride,
+    required this.onRestoreFeaturedBottomNavigation,
     required this.onOpenDetails,
     required this.smallWindow,
     required this.showSleepTimer,
@@ -4253,8 +4271,10 @@ class _PlayerTopBar extends StatelessWidget {
     required this.session,
     required this.onSettings,
   });
+  final Widget Function(Widget) wrapControls;
   final ValueListenable<PlaybackNavigation?> navigation;
   final bool? workspaceNavigationOverride;
+  final VoidCallback? onRestoreFeaturedBottomNavigation;
   final VoidCallback? onOpenDetails;
   final bool smallWindow;
   final bool showSleepTimer;
@@ -4284,8 +4304,37 @@ class _PlayerTopBar extends StatelessWidget {
     ),
   );
 
+  Widget _backButton(VoidCallback onPressed) => SizedBox(
+    width: _ControlsLayout.buttonWidth,
+    height: 40,
+    child: PlaybackBackButton(
+      color: Colors.white,
+      iconSize: 20,
+      onPressed: onPressed,
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final toolbar = wrapControls(_toolbar());
+    final restore = onRestoreFeaturedBottomNavigation;
+    return Stack(
+      children: [
+        toolbar,
+        if (restore != null)
+          Align(
+            alignment: AlignmentDirectional.topStart,
+            heightFactor: 1,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _backButton(restore),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _toolbar() => Container(
     decoration: const BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
@@ -4293,7 +4342,14 @@ class _PlayerTopBar extends StatelessWidget {
         colors: [Colors.black54, Colors.transparent],
       ),
     ),
-    padding: const EdgeInsetsDirectional.only(top: 2, end: 6, bottom: 2),
+    padding: EdgeInsetsDirectional.only(
+      start: onRestoreFeaturedBottomNavigation == null
+          ? 0
+          : _ControlsLayout.buttonWidth,
+      top: 2,
+      end: 6,
+      bottom: 2,
+    ),
     constraints: const BoxConstraints(minHeight: 52),
     child: SafeArea(
       top: fullScreen,
@@ -4307,18 +4363,16 @@ class _PlayerTopBar extends StatelessWidget {
               actions != null &&
               (workspaceNavigationOverride ?? actions.showInPlayer);
           final leading = <Widget>[
-            if (showNavigation ||
-                (fullScreen &&
-                    Theme.of(context).platform == TargetPlatform.iOS))
-              _action(
-                '返回',
-                Icons.arrow_back_rounded,
+            if (onRestoreFeaturedBottomNavigation == null &&
+                (showNavigation ||
+                    (fullScreen &&
+                        Theme.of(context).platform == TargetPlatform.iOS)))
+              _backButton(
                 fullScreen
                     ? onExitFullScreen
                     : () {
                         if (actions != null) onNavigate(actions.onBack);
                       },
-                key: const ValueKey('player-back'),
               ),
             if (showNavigation)
               _action(
