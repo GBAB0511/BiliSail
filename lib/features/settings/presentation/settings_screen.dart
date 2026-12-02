@@ -429,6 +429,12 @@ final class _SettingsCategoryPageState
                             controller.setShowFeaturedNavigation,
                             '在底栏和侧边栏显示精选入口。',
                           ),
+                          _toggle(
+                            '显示动态入口',
+                            s.showDynamicNavigation,
+                            controller.setShowDynamicNavigation,
+                            '在底栏和侧边栏显示动态入口。',
+                          ),
                           _choices('侧栏样式', s.sidebarStyle, const {
                             SidebarStyle.automatic: '随窗口宽度',
                             SidebarStyle.expanded: '完整侧栏',

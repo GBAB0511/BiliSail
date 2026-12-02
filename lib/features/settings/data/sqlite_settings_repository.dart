@@ -118,6 +118,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .firstOrNull ??
           NavigationBarMode.automatic,
       showFeaturedNavigation: boolean('showFeaturedNavigation', true),
+      showDynamicNavigation: boolean('showDynamicNavigation', true),
       sidebarCollapsed: boolean('sidebarCollapsed', false),
       predictiveBackEnabled: boolean('predictiveBackEnabled', true),
       responsiveLayout: _responsiveLayout(decoded['responsiveLayout']),
@@ -392,6 +393,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'recommendations': value.recommendations.toJson(),
         'navigationBarMode': value.navigationBarMode.name,
         'showFeaturedNavigation': value.showFeaturedNavigation,
+        'showDynamicNavigation': value.showDynamicNavigation,
         'sidebarStyle': value.sidebarStyle.name,
         'sidebarCollapsed': value.sidebarCollapsed,
         'responsiveLayout': {

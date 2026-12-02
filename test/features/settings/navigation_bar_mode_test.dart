@@ -102,15 +102,18 @@ void main() {
       addTearDown(database.close);
       final repository = SqliteSettingsRepository(database);
       expect((await repository.load()).showFeaturedNavigation, isTrue);
+      expect((await repository.load()).showDynamicNavigation, isTrue);
       for (final setting in [
         <String, Object?>{},
         {'showFeaturedNavigation': 'false'},
+        {'showDynamicNavigation': 'false'},
       ]) {
         await database.writeSetting(
           'preferences.v1',
           jsonEncode({'schemaVersion': 64, ...setting}),
         );
         expect((await repository.load()).showFeaturedNavigation, isTrue);
+        expect((await repository.load()).showDynamicNavigation, isTrue);
       }
 
       final container = ProviderContainer(
@@ -120,13 +123,16 @@ void main() {
       await container.read(settingsControllerProvider.future);
       final controller = container.read(settingsControllerProvider.notifier);
       await controller.setShowFeaturedNavigation(false);
+      await controller.setShowDynamicNavigation(false);
       await controller.setNavigationBarMode(NavigationBarMode.sidebar);
       final saved = await SqliteSettingsRepository(database).load();
       expect(saved.showFeaturedNavigation, isFalse);
+      expect(saved.showDynamicNavigation, isFalse);
       expect(saved.navigationBarMode, NavigationBarMode.sidebar);
 
       await controller.resetToDefaults();
       expect((await repository.load()).showFeaturedNavigation, isTrue);
+      expect((await repository.load()).showDynamicNavigation, isTrue);
       expect(database.schemaVersion, 4);
     },
   );
@@ -192,6 +198,66 @@ void main() {
 
     repository.failWrites = true;
     await toggleFeatured();
+    expect(sidebar, findsOneWidget);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(find.text('设置保存失败，请重试'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('dynamic switch updates bottom and sidebar navigation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = MemorySettingsRepository()
+      ..value = const AppSettings.defaults(
+        sidebarStyle: SidebarStyle.automatic,
+      );
+    final router = createBiliRouter(
+      initialLocation: '/settings',
+      playerBuilder: (_, _, _) => const SizedBox(),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp.router(
+          builder: AppNoticeHost.builder,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.widgetWithText(SwitchListTile, '显示动态入口');
+    final bottom = find.byKey(const ValueKey('workspace-bottom-dynamic'));
+    final sidebar = find.byKey(const ValueKey('workspace-nav-dynamic'));
+
+    Future<void> toggleDynamic() async {
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+    }
+
+    expect(bottom, findsOneWidget);
+    await toggleDynamic();
+    expect(bottom, findsNothing);
+    expect(repository.value.showDynamicNavigation, isFalse);
+
+    for (final width in [1280.0, 1680.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+    }
+    await toggleDynamic();
+    expect(sidebar, findsOneWidget);
+    expect(repository.value.showDynamicNavigation, isTrue);
+
+    repository.failWrites = true;
+    await toggleDynamic();
     expect(sidebar, findsOneWidget);
     expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
     expect(find.text('设置保存失败，请重试'), findsOneWidget);
