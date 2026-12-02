@@ -45,6 +45,7 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
   bool _forceCheck = false;
   bool _requestPending = false;
   final _showTop = ValueNotifier(false);
+  final _refreshing = ValueNotifier(false);
   (Object, double, double)? _lastRequestLayout;
 
   @override
@@ -180,7 +181,14 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(_scrollController.position.minScrollExtent);
     }
-    await refresh();
+    // The button carries its own progress; the list shows none, so a pull and a
+    // tap cannot display two loading indicators at once.
+    _refreshing.value = true;
+    try {
+      await refresh();
+    } finally {
+      _refreshing.value = false;
+    }
   }
 
   void _toTop() {
@@ -215,10 +223,14 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
             bottom: 20,
             child: ValueListenableBuilder(
               valueListenable: _showTop,
-              builder: (context, showTop, _) => ScrollFloatingActions(
-                refreshTooltip: widget.refreshTooltip,
-                onRefresh: _refresh,
-                onToTop: showTop ? _toTop : null,
+              builder: (context, showTop, _) => ValueListenableBuilder(
+                valueListenable: _refreshing,
+                builder: (context, refreshing, _) => ScrollFloatingActions(
+                  refreshTooltip: widget.refreshTooltip,
+                  onRefresh: _refresh,
+                  onToTop: showTop ? _toTop : null,
+                  busy: refreshing,
+                ),
               ),
             ),
           ),
@@ -232,6 +244,7 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
       ..removeListener(_updateTopVisibility)
       ..dispose();
     _showTop.dispose();
+    _refreshing.dispose();
     super.dispose();
   }
 }

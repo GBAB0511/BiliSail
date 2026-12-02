@@ -267,8 +267,6 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
         }
         return SliverMainAxisGroup(
           slivers: [
-            if (feed.refreshing)
-              const SliverToBoxAdapter(child: LinearProgressIndicator()),
             if (items.isEmpty)
               status(const StateView.empty(message: '这里暂时没有视频'))
             else

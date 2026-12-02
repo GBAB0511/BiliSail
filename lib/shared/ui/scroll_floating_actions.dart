@@ -1,17 +1,58 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Compact, keyboard-accessible list actions that stay outside the scroll area.
-final class ScrollFloatingActions extends StatelessWidget {
+final class ScrollFloatingActions extends StatefulWidget {
   const ScrollFloatingActions({
     super.key,
     required this.onRefresh,
     required this.refreshTooltip,
     this.onToTop,
+    this.busy = false,
   });
 
   final VoidCallback onRefresh;
   final String refreshTooltip;
   final VoidCallback? onToTop;
+
+  /// True while a refresh started from this button is still running: the glyph
+  /// turns instead of adding a second loading indicator to the list.
+  final bool busy;
+
+  @override
+  State<ScrollFloatingActions> createState() => _ScrollFloatingActionsState();
+}
+
+final class _ScrollFloatingActionsState extends State<ScrollFloatingActions>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.busy) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(ScrollFloatingActions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.busy == oldWidget.busy) return;
+    if (widget.busy) {
+      _spin.repeat();
+    } else {
+      _spin
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,17 +77,20 @@ final class ScrollFloatingActions extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: refreshTooltip,
-          onPressed: onRefresh,
+          tooltip: widget.refreshTooltip,
+          onPressed: widget.busy ? null : widget.onRefresh,
           style: style,
-          icon: const Icon(Icons.refresh_rounded, size: 22),
+          icon: RotationTransition(
+            turns: _spin,
+            child: const Icon(Icons.refresh_rounded, size: 22),
+          ),
         ),
-        if (onToTop != null) ...[
+        if (widget.onToTop != null) ...[
           const SizedBox(height: 8),
           Tooltip(
             message: '回到顶部',
             child: TextButton(
-              onPressed: onToTop,
+              onPressed: widget.onToTop,
               style: style,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,

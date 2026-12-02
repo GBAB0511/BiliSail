@@ -307,7 +307,7 @@ void main() {
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets(
-      '$platform pull-to-refresh uses half the drag distance at the full header',
+      '$platform pull-to-refresh follows the pointer and refreshes on release',
       (tester) async {
         var refreshes = 0;
         await mount(
@@ -319,18 +319,42 @@ void main() {
         await tester.pumpAndSettle();
         controller.jumpTo(0);
         await tester.pumpAndSettle();
-        final viewport = controller.position.viewportDimension;
-        for (final (fraction, expectedRefreshes) in [(0.12, 0), (0.13, 1)]) {
-          await tester.drag(find.byKey(_list), Offset(0, viewport * fraction));
-          await tester.pumpAndSettle();
-          expect(refreshes, expectedRefreshes);
-        }
+        final top = tester.getTopLeft(find.text('item 0')).dy;
+
+        // Below the trigger the list follows the pointer with a growing
+        // resistance, then springs back.
+        var gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(_list)),
+        );
+        await gesture.moveBy(const Offset(0, 48));
+        await tester.pump();
+        final damped = tester.getTopLeft(find.text('item 0')).dy - top;
+        expect(damped, greaterThan(20));
+        expect(damped, lessThan(48));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(refreshes, 0);
+        expect(tester.getTopLeft(find.text('item 0')).dy, closeTo(top, 1));
+
+        // One release past the trigger refreshes a single time.
+        gesture = await tester.startGesture(tester.getCenter(find.byKey(_list)));
+        await gesture.moveBy(const Offset(0, 160));
+        await tester.pump();
+        expect(
+          tester.getTopLeft(find.text('item 0')).dy - top,
+          greaterThan(88),
+        );
+        await gesture.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(refreshes, 1);
+        await tester.pumpAndSettle();
         expect(tester.getTopLeft(find.byKey(_tabs)).dy, 80);
       },
     );
   }
 
-  testWidgets('iOS bounce refreshes sooner and reports the real scroll delta', (
+  testWidgets('the pull is damped on every platform and reports its delta', (
     tester,
   ) async {
     final scrollController = ScrollController();
@@ -359,22 +383,19 @@ void main() {
         ),
       ),
     );
-    final viewport = scrollController.position.viewportDimension;
-    // On a bouncing list, the indicator refreshes as soon as an armed drag
-    // starts to bounce back. Flutter arms at 1/6 of the viewport by default.
-    for (final (fraction, expectedRefreshes) in [(0.08, 0), (0.09, 1)]) {
-      reportedDelta = 0;
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.byKey(_list)),
-      );
-      await gesture.moveBy(const Offset(0, 24));
-      await gesture.moveBy(Offset(0, viewport * fraction));
-      expect(scrollController.offset, closeTo(-viewport * fraction, .1));
-      expect(reportedDelta, closeTo(scrollController.offset, .1));
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(refreshes, expectedRefreshes);
-    }
+    // The first move is consumed by the touch slop; the rest is damped, and the
+    // reported deltas still describe the real movement of the list.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(_list)),
+    );
+    await gesture.moveBy(const Offset(0, 24));
+    await gesture.moveBy(const Offset(0, 40));
+    expect(scrollController.offset, lessThan(-20));
+    expect(scrollController.offset, greaterThan(-40));
+    expect(reportedDelta, closeTo(scrollController.offset, .1));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(refreshes, 0);
   });
 
   testWidgets('changing width policy preserves the list position', (

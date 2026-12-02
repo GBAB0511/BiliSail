@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../support/material_tooltip_finder.dart';
 
 import 'package:bilisail/shared/ui/paged_scroll_viewport.dart';
@@ -57,6 +59,45 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(findMaterialTooltip('回到顶部'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the refresh action spins and blocks repeats while busy', (
+    tester,
+  ) async {
+    final done = Completer<void>();
+    var refreshCalls = 0;
+    await tester.pumpWidget(
+      _app(
+        contentHeight: 1400,
+        onRefresh: () {
+          refreshCalls++;
+          return done.future;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    IconButton refreshButton() => tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byIcon(Icons.refresh_rounded),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(refreshButton().onPressed, isNotNull);
+
+    await tester.tap(findMaterialTooltip('刷新列表'));
+    await tester.pump();
+    expect(refreshCalls, 1);
+    // Busy: the glyph carries the progress and a second tap is ignored.
+    expect(refreshButton().onPressed, isNull);
+    expect(find.byType(RotationTransition), findsWidgets);
+    await tester.tap(findMaterialTooltip('刷新列表'), warnIfMissed: false);
+    await tester.pump();
+    expect(refreshCalls, 1);
+
+    done.complete();
+    await tester.pumpAndSettle();
+    expect(refreshButton().onPressed, isNotNull);
     expect(tester.takeException(), isNull);
   });
 }
