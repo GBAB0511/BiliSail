@@ -5,6 +5,7 @@ import '../shared/ui/recommendation_playback_scope.dart';
 import '../domain/recommendation_playback_context.dart';
 
 import 'package:material_ui/material_ui.dart' hide SearchController;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -83,6 +84,8 @@ import 'workspace_tabs.dart';
 import 'workspace_root_page.dart';
 import 'workspace_navigation.dart';
 import 'platform_defaults.dart';
+import '../core/presentation/debug_tools_entry.dart';
+import '../features/settings/presentation/debug_tools_page.dart';
 
 GoRouter createBiliRouter({
   required VideoPlayerBuilder playerBuilder,
@@ -154,6 +157,7 @@ GoRouter createBiliRouter({
             appIcon: settings.appIcon,
             navigationBarMode: settings.navigationBarMode,
             showFeaturedNavigation: settings.showFeaturedNavigation,
+            showDynamicNavigation: settings.showDynamicNavigation,
             predictiveBackEnabled: settings.predictiveBackEnabled,
             sidebarStyle: settings.sidebarStyle,
             navigationBarBreakpoint:
@@ -180,6 +184,14 @@ GoRouter createBiliRouter({
             playbackWindowBuilder: playbackWindowBuilder,
             onActivateBrowser: onActivateBrowser,
             onExitRequested: onExitRequested,
+            // 调试入口同样只在 debug 引用；不要把它挪到静态配置或设置页。
+            debugTools: kDebugMode
+                ? DebugToolsEntry(
+                    label: '测试',
+                    icon: Icons.science_outlined,
+                    builder: (_) => const DebugToolsPage(),
+                  )
+                : null,
             pageScopeBuilder: (context, tab, child) => _WorkspacePageScope(
               tab: tab,
               observeAccount: accountBuilder != null,
