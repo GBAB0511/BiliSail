@@ -17,6 +17,7 @@ class MainActivity : AudioServiceActivity() {
     private var appIcon: AppIconHandler? = null
     private var pictureInPicture: PictureInPictureHandler? = null
     private var appRequestDevice: AppRequestDeviceHandler? = null
+    private var foldState: FoldStateHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -40,12 +41,14 @@ class MainActivity : AudioServiceActivity() {
         haptics = HapticHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         mobileWindow = MobileWindowHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         pictureInPicture = PictureInPictureHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        foldState = FoldStateHandler(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onResume() {
         updateDisplayMetrics(flutterEngine)
         super.onResume()
         mobileWindow?.setResumed(true)
+        foldState?.refresh()
     }
 
     override fun onPause() {
@@ -57,6 +60,9 @@ class MainActivity : AudioServiceActivity() {
         super.onConfigurationChanged(newConfig)
         updateDisplayMetrics(flutterEngine)
         mobileWindow?.reapplyFullScreen()
+        // Moving between the inner and outer panel changes the window size but
+        // not the hinge angle, so the panel has to be re-announced here.
+        foldState?.refresh()
     }
 
     override fun onPictureInPictureModeChanged(active: Boolean, newConfig: Configuration) {
@@ -88,6 +94,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        foldState?.close()
+        foldState = null
         appRequestDevice?.close()
         appRequestDevice = null
         surfaceBenchmarks?.close()

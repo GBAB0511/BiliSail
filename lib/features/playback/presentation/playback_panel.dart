@@ -15,7 +15,7 @@ import '../../../core/platform/window_service.dart';
 import '../../../core/platform/picture_in_picture_service.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/workspace_activity.dart';
-import '../../../core/presentation/fold_posture.dart';
+import '../../../core/platform/fold_state_manager.dart';
 import '../../../core/presentation/motion_preferences.dart';
 import '../../../core/presentation/history_back_region.dart';
 import '../../../core/presentation/android_system_ui.dart';
@@ -56,7 +56,8 @@ import 'player_picture_controls.dart';
 import 'audio_playback_view.dart';
 import 'listening_sleep_timer_button.dart';
 import 'playback_timeline_bar.dart';
-import 'tabletop_playback_layout.dart';
+import 'laptop_playback_layout.dart';
+import 'fold_state_badge.dart';
 import 'playback_snapshot_builder.dart';
 import 'live_stream_menu.dart';
 import 'live_stream_picker.dart';
@@ -146,6 +147,25 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   Object? _portraitExitRequest;
   Object? _deviceOrientationOwner;
   FullScreenOrientation? _deviceOrientation;
+  // Posture source kept subscribed so the orientation unlock can be issued as a
+  // platform command; build() may not perform side effects.
+  FoldStateManager? _foldManager;
+  bool _laptopSplit = false;
+  // Orientation to pin while the device stands on a table. Leaving the window
+  // free would let a slight turn rotate the whole surface, which turns the
+  // crease vertical and drops the layout out of the laptop hold for good.
+  FullScreenOrientation? _laptopOrientation;
+  // The user left fullscreen while the device was standing. Reset when the
+  // device leaves the hold, so standing it up again takes over the screen.
+  bool _autoFullScreenSuppressed = false;
+  bool _autoFullScreenPending = false;
+  // The split was dismissed but the device is still standing. Mirrors the view's
+  // own flag, which it needs to redraw immediately; here it only decides whether
+  // the hold still owns the window orientation. Reset with the hold.
+  bool _laptopPinReleased = false;
+  // Menus and dialogs the player currently has open. Folding must not push the
+  // fullscreen route on top of one of them.
+  int _openMenus = 0;
   bool? _rotationCompact, _displayCompact;
   bool _deviceOrientationBaselinePending = false;
   bool _deviceRotationBlocked = false;
@@ -162,6 +182,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _pictureGeneration = _session.sourceGeneration;
     _session.addListener(_syncPicture);
     _session.snapshots.addListener(_updateFullScreenOrientation);
+    // The hold can be standing before the page has a picture to show, so the
+    // takeover is re-offered once the media resolves.
+    _session.snapshots.addListener(_maybeAutoFullScreen);
     _session.snapshots.addListener(_onPlaybackCompleted);
     _shortcuts = PlaybackShortcutController(
       session: _session,
@@ -189,6 +212,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _bindFoldState();
     final featured = FeaturedPagingScope.maybeOf(context);
     final isFeatured = featured != null;
     final featuredChanged = isFeatured != _isFeatured;
@@ -250,6 +274,12 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       _landscapeRotationPending = false;
       _shortcuts.cancel();
       _dismissFullScreen();
+      // A dismissal belongs to the visit it was made in. Coming back to the
+      // page while the device still stands gets the split again.
+      _autoFullScreenSuppressed = false;
+      // A visit that ends with a menu open cannot leave the count behind: it
+      // gates the take-over, so a stale one would silently disable the hold.
+      _openMenus = 0;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !identical(_activityRequest, activityRequest)) return;
@@ -276,6 +306,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             _active &&
             identical(_activityRequest, activityRequest)) {
           setState(() => _surfaceReady = true);
+          // Opening the page while the device is already standing has no fold
+          // change to react to, so the takeover is offered from here.
+          _maybeAutoFullScreen();
         }
       } else {
         unawaited(_session.deactivate(this));
@@ -418,6 +451,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   @override
   void dispose() {
+    _foldManager?.removeListener(_onFoldStateChanged);
     PictureInPictureService.instance.active.removeListener(_pipChanged);
     _dismissMiniPlayer();
     if (widget.window.onMiniPlayerRequested == _requestMiniPlayer) {
@@ -425,6 +459,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
     WidgetsBinding.instance.removeObserver(this);
     _session.snapshots.removeListener(_updateFullScreenOrientation);
+    _session.snapshots.removeListener(_maybeAutoFullScreen);
     _session.snapshots.removeListener(_onPlaybackCompleted);
     _dismissFullScreen();
     _session.removeListener(_syncPicture);
@@ -499,6 +534,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   Future<void> _exitFullScreen() async {
     if (_exitingFullScreen) return;
     _exitingFullScreen = true;
+    // Choosing to leave the split while the device stands is a decision about
+    // the hold, not about the moment: without this the very next fold report
+    // would drag the user straight back into the layout they just dismissed.
+    if (_laptopSplit) _autoFullScreenSuppressed = true;
     _fullScreenExitCover.value =
         !widget.window.hasDesktopWindow && _isPhoneDisplay;
     _fullScreenPresented = false;
@@ -573,6 +612,33 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     await WidgetsBinding.instance.endOfFrame;
   }
 
+  /// Orientation actually asked of the window.
+  ///
+  /// The split layout is bound to the crease, so the physical hold decides
+  /// where the picture ends. Asking for the video's landscape there would
+  /// rotate the whole window and swing the deck off the panel resting on the
+  /// table. Leaving the window free is just as wrong: a slight turn rotates the
+  /// surface, the crease becomes vertical, and the device can no longer be in
+  /// the laptop hold at all. So the hold pins the orientation it was entered
+  /// in, and the video ratio takes over again once the device is unfolded.
+  ///
+  /// The pin exists for the split. Once the user dismisses the split the window
+  /// is a plain fullscreen video again, so the video's own orientation takes
+  /// over at once instead of leaving rotation frozen until the device unfolds.
+  FullScreenOrientation? get _windowFullScreenOrientation {
+    if (!_laptopSplit || _laptopPinReleased) return _fullScreenOrientation;
+    final pin = _laptopOrientation;
+    if (pin != null) return pin;
+    // The hold can be reported before any window geometry has arrived. Hold the
+    // surface in the shape it already has instead of forcing the video's own
+    // preference on it; the pin replaces this as soon as one is resolved.
+    final physical = _view.physicalSize;
+    if (physical.isEmpty) return _fullScreenOrientation;
+    return physical.width > physical.height
+        ? FullScreenOrientation.landscape
+        : FullScreenOrientation.portrait;
+  }
+
   Future<void> _setWindowFullScreen(Object request, bool enabled) {
     final operation = _windowState.commands.then((_) async {
       if (enabled) {
@@ -582,7 +648,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         _windowState.owner = request;
         await widget.window.setFullScreen(
           true,
-          orientation: _fullScreenOrientation,
+          orientation: _windowFullScreenOrientation,
         );
       } else if (identical(_windowState.owner, request)) {
         await widget.window.setFullScreen(false);
@@ -707,6 +773,17 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _updateFullScreenOrientation();
   }
 
+  /// Whether the standing device owns the screen right now, or is on its way to
+  /// owning it.
+  ///
+  /// Standing the device up usually turns it far enough to look like a rotation,
+  /// and the rotation path enters fullscreen before the hold has been confirmed.
+  /// That wins the race and shows the plain player for a beat before the split
+  /// replaces it, so the hold — and its confirmation window — has to hold the
+  /// rotation path back.
+  bool get _laptopHoldOwnsScreen =>
+      _laptopSplit || (_foldManager?.isSettlingLaptop ?? false);
+
   void _scheduleAutoFullScreen() {
     if (_rotationCallbackPending ||
         !_landscapeRotationPending ||
@@ -714,6 +791,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         !_appResumed ||
         !_usesCompactRotation ||
         _fullScreen ||
+        _laptopHoldOwnsScreen ||
         !_session.ownsPlayback(this) ||
         !_session.snapshots.value.desiredPlaying ||
         _videoOrientation != FullScreenOrientation.landscape) {
@@ -727,6 +805,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
           !_appResumed ||
           !_usesCompactRotation ||
           !_landscapeRotationPending ||
+          _laptopHoldOwnsScreen ||
           (!_isRotationLandscape &&
               _deviceOrientation != FullScreenOrientation.landscape) ||
           !_session.ownsPlayback(this) ||
@@ -742,6 +821,11 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   void _schedulePortraitExit(Object? request) {
     if (request == null) return;
+    // A landscape video on a portrait-held device is the expected split state,
+    // not a reason to leave fullscreen: the crease already decides the layout.
+    // Once the split is dismissed the window is a plain fullscreen video again
+    // and turns with the device like any other.
+    if (_laptopSplit && !_laptopPinReleased) return;
     final exitRequest = Object();
     _portraitExitRequest = exitRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -753,6 +837,151 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
           identical(request, _fullScreenRequest)) {
         unawaited(_exitFullScreen());
       }
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// Keeps the window orientation in step with the fold state.
+  ///
+  /// Runs from [didChangeDependencies] because the state arrives through an
+  /// inherited scope, and the command is issued from here rather than from
+  /// build so the frame is never used for platform side effects.
+  void _bindFoldState() {
+    final manager = FoldStateScope.maybeManagerOf(context);
+    if (identical(manager, _foldManager)) return;
+    _foldManager?.removeListener(_onFoldStateChanged);
+    _foldManager = manager;
+    manager?.addListener(_onFoldStateChanged);
+    _laptopSplit = manager?.snapshot.isLaptop ?? false;
+    _laptopOrientation = _laptopSplit ? _orientationFor(manager) : null;
+    _maybeAutoFullScreen();
+  }
+
+  /// Orientation that keeps the crease horizontal.
+  ///
+  /// Taken from the window the manager last saw rather than from `MediaQuery`,
+  /// because this runs from a notifier callback where an inherited lookup would
+  /// register a dependency mid-frame.
+  FullScreenOrientation? _orientationFor(FoldStateManager? manager) {
+    final size = manager?.windowSize ?? Size.zero;
+    // No window reported yet: fall back to the video's own preference rather
+    // than guess from an empty size.
+    if (size.isEmpty) return null;
+    return size.width > size.height
+        ? FullScreenOrientation.landscape
+        : FullScreenOrientation.portrait;
+  }
+
+  void _onFoldStateChanged() {
+    final snapshot = _foldManager?.snapshot ?? FoldSnapshot.unknown;
+    final laptop = snapshot.isLaptop;
+    if (laptop == _laptopSplit) {
+      // The hold can be published before the window has ever been reported, so
+      // the pin would stay empty and the player would fall back to the video's
+      // own landscape preference — which is exactly how a turn of the wrist
+      // used to break the layout. Fill it in as soon as it can be resolved.
+      if (laptop && !_laptopPinReleased && _laptopOrientation == null) {
+        final pin = _orientationFor(_foldManager);
+        if (pin != null) {
+          _laptopOrientation = pin;
+          _refreshWindowOrientation();
+        }
+      }
+      return;
+    }
+    _laptopSplit = laptop;
+    _laptopOrientation = laptop ? _orientationFor(_foldManager) : null;
+    // Leaving the hold is the only thing that revives a fullscreen the user
+    // dismissed, so folding again re-offers the split.
+    if (!laptop) {
+      _autoFullScreenSuppressed = false;
+      _laptopPinReleased = false;
+    }
+    // Dependents rebuild from the inherited scope; only the platform command
+    // needs a nudge. Suppressing the split lands here too, which is what
+    // restores the video's own orientation.
+    _refreshWindowOrientation();
+    _maybeAutoFullScreen();
+  }
+
+  /// Re-sends the active fullscreen request so a posture change locks or
+  /// releases the rotation without leaving and re-entering fullscreen.
+  void _refreshWindowOrientation() {
+    final request = _fullScreenRequest;
+    if (widget.window.hasDesktopWindow || request == null || !_active) return;
+    if (!_fullScreen || !_fullScreenPresented) return;
+    unawaited(_setWindowFullScreen(request, true));
+  }
+
+  /// The view dismissed the split while the device still stands.
+  ///
+  /// The pin only exists to keep the crease horizontal for the split, so it is
+  /// released with it: the window follows the video again and a turn of the
+  /// device acts on a plain fullscreen player instead of being ignored until the
+  /// device is unfolded.
+  void _releaseLaptopPin() {
+    if (_laptopPinReleased) return;
+    _laptopPinReleased = true;
+    _laptopOrientation = null;
+    _refreshWindowOrientation();
+  }
+
+  /// Takes over the screen whenever the device is standing on a table.
+  ///
+  /// Two roads lead here and they want the same thing: the page is opened while
+  /// the hold is already standing, or the hold is entered while a video plays.
+  /// Both have to end in fullscreen, because the split layout only exists there
+  /// — the inline player has no crease of its own to cut at.
+  ///
+  /// Two things keep the takeover from fighting the user. It only fires for a
+  /// picture worth the screen, and it stays quiet after a fullscreen the user
+  /// dismissed themselves: [FoldStateManager] withholds the hold until it has
+  /// settled, and [_autoFullScreenSuppressed] is only cleared by leaving the
+  /// hold, so standing the device up again re-offers the split.
+  void _maybeAutoFullScreen() {
+    if (!mounted ||
+        !_active ||
+        !_surfaceReady ||
+        // A paused app produces no frames, so the take-over would stall on its
+        // first endOfFrame and finish without warning when the app comes back.
+        !_appResumed ||
+        _fullScreen ||
+        _miniPlayer ||
+        _exitingFullScreen ||
+        !_laptopSplit ||
+        _autoFullScreenSuppressed ||
+        // A route pushed above this page belongs to the user's current task; the
+        // player must not climb on top of a composer or a menu.
+        _openMenus > 0 ||
+        _autoFullScreenPending) {
+      return;
+    }
+    final snapshot = _session.snapshots.value;
+    if (_session.audioOnly ||
+        !_session.ownsPlayback(this) ||
+        snapshot.phase == PlaybackPhase.idle ||
+        snapshot.phase == PlaybackPhase.failed ||
+        snapshot.phase == PlaybackPhase.disposed) {
+      return;
+    }
+    _autoFullScreenPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _autoFullScreenPending = false;
+      // Anything may have moved between the request and the frame: the hold can
+      // be left, the page can lose activity, the user can open fullscreen.
+      if (!mounted ||
+          !_active ||
+          !_surfaceReady ||
+          !_appResumed ||
+          _fullScreen ||
+          _miniPlayer ||
+          _exitingFullScreen ||
+          !_laptopSplit ||
+          _autoFullScreenSuppressed ||
+          _openMenus > 0) {
+        return;
+      }
+      await _enterFullScreen();
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -861,6 +1090,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
 
   Future<void> _enterFullScreen() async {
     if (_fullScreen || _miniPlayer || !_active) return;
+    // Any entry is an explicit wish for the screen, including the automatic one
+    // that follows the device being stood up.
+    _autoFullScreenSuppressed = false;
     _shortcuts.cancel();
     final request = Object();
     final providerContainer = ProviderScope.containerOf(context);
@@ -900,68 +1132,87 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
         barrierDismissible: false,
         barrierLabel: '全屏播放器',
         transitionDuration: Duration.zero,
-        pageBuilder: (dialogContext, _, _) => UncontrolledProviderScope(
-          container: providerContainer,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: _fullScreenExitCover,
-            // The OS can show bars before Flutter receives their new insets.
-            // Cover bright video frames too, while retaining the same surface.
-            builder: (_, covered, child) => Stack(
-              fit: StackFit.expand,
-              children: [
-                child!,
-                if (covered)
-                  const Positioned.fill(
-                    child: IgnorePointer(
-                      child: ColoredBox(color: Colors.black),
+        pageBuilder: (dialogContext, _, _) => MediaQuery(
+          // A fullscreen picture owns the whole window and consumes the insets
+          // itself, so the subtree must not see them as layout pressure.
+          data: MediaQuery.of(dialogContext).removeViewInsets(
+            removeLeft: true,
+            removeTop: true,
+            removeRight: true,
+            removeBottom: true,
+          ),
+          child: UncontrolledProviderScope(
+            container: providerContainer,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _fullScreenExitCover,
+              // The OS can show bars before Flutter receives their new insets.
+              // Cover bright video frames too, while retaining the same surface.
+              builder: (_, covered, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  if (covered)
+                    const Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(color: Colors.black),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-            child: ListenableBuilder(
-              listenable: _session,
-              builder: (_, child) => MobilePlaybackStatusBar(
-                enabled: true,
-                fullScreenVideo: !_session.audioOnly,
-                builder: (_) => child!,
+                ],
               ),
-              child: _fullScreenPage(
-                dialogContext,
-                request,
-                AndroidSystemUi(
-                  backgroundColor: Colors.black,
-                  brightness: Brightness.dark,
-                  child: Dialog.fullscreen(
+              child: ListenableBuilder(
+                listenable: _session,
+                builder: (_, child) => MobilePlaybackStatusBar(
+                  enabled: true,
+                  fullScreenVideo: !_session.audioOnly,
+                  builder: (_) => child!,
+                ),
+                child: _fullScreenPage(
+                  dialogContext,
+                  request,
+                  AndroidSystemUi(
                     backgroundColor: Colors.black,
-                    child: _PlayerView(
-                      session: _session,
-                      settings: _settings,
-                      controlsVisible: _controlsVisible,
-                      picture: _picture,
-                      shortcuts: _shortcuts,
-                      onToggleComments: () => widget.onToggleComments(),
-                      danmakuComposerBuilder:
-                          widget.danmakuComposerBuilder == null
-                          ? null
-                          : (context) => _buildDanmakuComposer(context),
-                      danmakuOverlayBuilder:
-                          widget.danmakuOverlayBuilder == null
-                          ? null
-                          : (context) =>
-                                widget.danmakuOverlayBuilder?.call(context) ??
-                                const SizedBox.shrink(),
-                      pageCommands: _pageCommands,
-                      navigation: _navigation,
-                      onNavigate: _navigateFromPlayer,
-                      fullScreen: true,
-                      onFullScreen: () {
-                        if (identical(
-                          _fullScreenRoute,
-                          ModalRoute.of(dialogContext),
-                        )) {
-                          unawaited(_exitFullScreen());
-                        }
-                      },
+                    brightness: Brightness.dark,
+                    // Not Dialog.fullscreen: it converts the window's view
+                    // insets into padding, and a half-folded panel is reported
+                    // as one, which squeezes the player into the top half and
+                    // hands the deck the route barrier instead of a surface.
+                    // The route already supplies the barrier and the modal
+                    // semantics; this surface only has to be the window.
+                    child: Material(
+                      key: const ValueKey('player-fullscreen-surface'),
+                      color: Colors.black,
+                      child: _PlayerView(
+                        session: _session,
+                        settings: _settings,
+                        controlsVisible: _controlsVisible,
+                        picture: _picture,
+                        shortcuts: _shortcuts,
+                        onToggleComments: () => widget.onToggleComments(),
+                        danmakuComposerBuilder:
+                            widget.danmakuComposerBuilder == null
+                            ? null
+                            : (context) => _buildDanmakuComposer(context),
+                        danmakuOverlayBuilder:
+                            widget.danmakuOverlayBuilder == null
+                            ? null
+                            : (context) =>
+                                  widget.danmakuOverlayBuilder?.call(context) ??
+                                  const SizedBox.shrink(),
+                        pageCommands: _pageCommands,
+                        navigation: _navigation,
+                        onNavigate: _navigateFromPlayer,
+                        fullScreen: true,
+                        onSplitDismissed: _releaseLaptopPin,
+                        onMenusChanged: (open) => _openMenus = open,
+                        onFullScreen: () {
+                          if (identical(
+                            _fullScreenRoute,
+                            ModalRoute.of(dialogContext),
+                          )) {
+                            unawaited(_exitFullScreen());
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -1242,6 +1493,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                   : _buildDanmakuComposer,
               danmakuOverlayBuilder: widget.danmakuOverlayBuilder,
               onFullScreen: _enterFullScreen,
+              onMenusChanged: (open) => _openMenus = open,
               pageCommands: _pageCommands,
               navigation: _navigation,
               onNavigate: _navigateFromPlayer,
@@ -1299,6 +1551,8 @@ class _PlayerView extends StatefulWidget {
     required this.navigation,
     required this.onNavigate,
     this.active = true,
+    this.onSplitDismissed,
+    this.onMenusChanged,
     this.danmakuComposerBuilder,
     this.danmakuOverlayBuilder,
   });
@@ -1314,6 +1568,14 @@ class _PlayerView extends StatefulWidget {
   final ValueListenable<PlaybackNavigation?> navigation;
   final ValueChanged<VoidCallback> onNavigate;
   final bool active;
+
+  /// The deck asked to leave the split. The page owns the consequence, because
+  /// the window orientation it pinned has to be released with the layout.
+  final VoidCallback? onSplitDismissed;
+
+  /// Number of menus and dialogs currently open, so the page knows not to push
+  /// fullscreen on top of one of them when the device is folded.
+  final ValueChanged<int>? onMenusChanged;
   final WidgetBuilder? danmakuComposerBuilder;
   final WidgetBuilder? danmakuOverlayBuilder;
   @override
@@ -1347,9 +1609,17 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   late int _sourceGeneration;
   late bool _hasError;
   late PlayerControlsMode _controlsMode;
-  // Refreshed by every build from the fold posture; read by _buildPlayer to
-  // drop the overlay chrome while the split layout owns the controls.
-  bool _tabletop = false;
+  // Refreshed by every build from the fold state; read by _buildPlayer to drop
+  // the overlay chrome while the split layout owns the controls.
+  bool _folded = false;
+  // The user asked the deck to go away. Cleared by build as soon as the device
+  // leaves the laptop hold, so folding it again offers the split instead of
+  // silently keeping the old refusal.
+  bool _laptopSplitDismissed = false;
+  // Moving the picture between the single surface and the split panel must not
+  // rebuild the video surface: a new element would drop the media texture and
+  // restart the stage the user is watching.
+  final _pictureSlotKey = GlobalKey(debugLabel: 'folded picture');
 
   bool get _dynamicControls => _controlsMode == PlayerControlsMode.dynamic;
   bool get _appActive =>
@@ -1437,6 +1707,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     } else if (_openControlsMenus > 0) {
       _openControlsMenus--;
     }
+    // The page needs this too: folding while a dialog is up must not put the
+    // fullscreen player above it.
+    widget.onMenusChanged?.call(_openControlsMenus);
     if (open) widget.controlsVisible.value = true;
     _scheduleControlsHide();
   }
@@ -1614,9 +1887,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   void _onSurfaceTap() {
     if (!widget.active || _multiplePictureTouches) return;
     _focusNode.requestFocus();
-    // The split layout keeps its controls on the lower panel, so tapping the
+    // The split layout keeps its controls on the deck panel, so tapping the
     // picture only toggles playback instead of revealing hidden controls.
-    if (_tabletop && !widget.session.isLive) {
+    if (_folded && !widget.session.isLive) {
       unawaited(widget.session.togglePlaying());
       return;
     }
@@ -1715,20 +1988,45 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     final container = ProviderScope.containerOf(context);
     widget.shortcuts.cancel();
     _onControlsMenuChanged(true);
+    final fold = FoldStateScope.read(context);
+    Widget card(BuildContext dialogContext) => PlayerDanmakuDialog(
+      autofocus: autofocus,
+      // In the laptop hold the composer belongs to the panel resting on the
+      // table, where the keyboard opens, not across the bend.
+      lowerPanel: fold.isLaptop,
+      bare: fold.isLaptop,
+      composer: Builder(builder: builder),
+    );
     try {
-      await showAppDialog<void>(
-        context: context,
-        builder: (context) {
-          _composerDialogRoute = ModalRoute.of<void>(context);
-          return UncontrolledProviderScope(
-            container: container,
-            child: PlayerDanmakuDialog(
-              autofocus: autofocus,
-              composer: Builder(builder: builder),
-            ),
-          );
-        },
-      );
+      if (fold.isLaptop) {
+        // A DialogRoute would be confined to the upper sub-screen by its own
+        // DisplayFeatureSubScreen and would paint a full-window scrim over the
+        // picture. Anchor the card to the lower panel instead.
+        await showUnconfinedDialog<void>(
+          context: context,
+          barrierLabel: '发送弹幕',
+          builder: (dialogContext) {
+            _composerDialogRoute = ModalRoute.of<void>(dialogContext);
+            return _LowerPanelComposer(
+              child: UncontrolledProviderScope(
+                container: container,
+                child: Builder(builder: card),
+              ),
+            );
+          },
+        );
+      } else {
+        await showAppDialog<void>(
+          context: context,
+          builder: (dialogContext) {
+            _composerDialogRoute = ModalRoute.of<void>(dialogContext);
+            return UncontrolledProviderScope(
+              container: container,
+              child: Builder(builder: card),
+            );
+          },
+        );
+      }
     } finally {
       _composerDialogRoute = null;
       _composerDialogOpen = false;
@@ -1836,15 +2134,19 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
           ? const SizedBox.expand()
           : const ColoredBox(color: Colors.black);
     }
-    // Posture is read once per build; the inherited notifier rebuilds this
-    // state only when the display actually folds, unfolds or rotates.
-    final posture = FoldPostureDetector.of(context);
-    final hinge = posture.hingeBounds;
-    // Tabletop layout replaces the normal fullscreen chrome while the device
-    // is half-opened. The inline 16:9 player keeps its old box because the
-    // crease coordinates below are expressed relative to the whole view, and
-    // an embedded player does not start at the view origin.
-    _tabletop = widget.fullScreen && posture.isTabletop && hinge != null;
+    // Read once per build; the inherited notifier rebuilds this state only when
+    // the panel actually folds, unfolds or rotates.
+    final fold = FoldStateScope.of(context);
+    final crease = fold.creaseBounds;
+    if (!fold.isLaptop) _laptopSplitDismissed = false;
+    // Only the laptop hold splits, and only while fullscreen: the inline 16:9
+    // player is a box inside a scrolling page whose origin is not the view
+    // origin, so crease coordinates would not line up with it.
+    _folded =
+        widget.fullScreen &&
+        fold.isLaptop &&
+        !_laptopSplitDismissed &&
+        crease != null;
     final view = ListenableBuilder(
       listenable: Listenable.merge([
         widget.controlsVisible,
@@ -1891,9 +2193,21 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
             onNavigate: widget.onNavigate,
             child: view,
           );
-    final content = _tabletop && hinge != null
-        ? _tabletopLayout(inlineView, hinge)
-        : inlineView;
+    // The key stays attached in both postures so folding only moves the
+    // existing element into the picture zone instead of inflating a new one.
+    final picture = KeyedSubtree(key: _pictureSlotKey, child: inlineView);
+    var content = _folded && crease != null
+        ? _laptopLayout(picture, crease)
+        : picture;
+    // Stays on screen for as long as the player is live, so any screenshot of a
+    // fold report carries the panel and hinge angle the platform claimed.
+    content = Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        const Positioned.fill(child: FoldStateBadge()),
+      ],
+    );
     if (widget.danmakuComposerBuilder == null) return content;
     return CommandTargetScope<Object>(
       scope: CommandScope.playback,
@@ -1908,33 +2222,45 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     );
   }
 
-  /// Builds the two-zone layout: the untouched player fills the upper panel and
-  /// the transport deck owns the lower one.
-  Widget _tabletopLayout(Widget video, Rect hinge) {
-    final viewHeight = MediaQuery.sizeOf(context).height;
-    final safeHeight = viewHeight <= 0 ? 1.0 : viewHeight;
+  /// Builds the laptop layout: the untouched player fills the panel facing the
+  /// user and the deck owns the panel resting on the table.
+  Widget _laptopLayout(Widget video, Rect crease) {
     final dimensions = widget.session.snapshots.value.videoDimensions;
     final aspect = dimensions == null || dimensions.height <= 0
         ? 16 / 9
         : dimensions.width / dimensions.height;
-    return TabletopPlaybackLayout(
-      creaseTop: (hinge.top / safeHeight).clamp(0.0, 1.0),
-      creaseBottom: (hinge.bottom / safeHeight).clamp(0.0, 1.0),
+    return LaptopPlaybackLayout(
+      creaseBounds: crease,
       videoAspect: aspect,
       video: video,
-      deck: TabletopControlDeck(
+      deck: LaptopControlDeck(
         session: widget.session,
         settings: widget.settings.value,
+        shortcuts: widget.shortcuts,
         playerBoundsKey: _playerBoundsKey,
         fullScreen: widget.fullScreen,
         onToggleDanmaku: widget.onToggleComments,
-        onExitTabletop: () =>
-            FoldPostureDetector.maybeControllerOf(context)?.suppressTabletop(),
+        onExitSplit: _dismissLaptopSplit,
         onExitFullScreen: _toggleFullScreen,
         onMenuChanged: _onControlsMenuChanged,
         onFocus: _focusNode.requestFocus,
+        composeDanmaku: widget.danmakuComposerBuilder == null
+            ? null
+            : () => unawaited(_openComposerDialog(context, autofocus: true)),
       ),
     );
+  }
+
+  /// User's opt-out from the split. The crease is still there, so this only
+  /// restores the player's own chrome until the device leaves the hold.
+  ///
+  /// The redraw stays here — this state is what the layout reads — while the
+  /// consequence goes up: the page pinned the window orientation for the split
+  /// and has to let go of it now that no split is on screen.
+  void _dismissLaptopSplit() {
+    if (_laptopSplitDismissed) return;
+    setState(() => _laptopSplitDismissed = true);
+    widget.onSplitDismissed?.call();
   }
 
   _ControlsLayout _controlsLayout(
@@ -2161,10 +2487,10 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                       ),
                     );
                   }
-                  // The split layout keeps its transport on the lower panel, so
-                  // the overlay chrome stays off the picture in tabletop mode.
+                  // The split layout keeps its transport on the deck panel, so
+                  // the overlay chrome stays off the picture while folded.
                   final controls =
-                      !_tabletop &&
+                      !_folded &&
                       (widget.controlsVisible.value || session.error != null);
                   return WidthLayoutBuilder(
                     builder: (context, width) {
@@ -2477,7 +2803,7 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
-                            if (!_tabletop)
+                            if (!_folded)
                               Positioned(
                                 key: const ValueKey(
                                   'player-control-title-layer',
@@ -2797,9 +3123,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                         ),
                                       ),
                                     ),
-                                  // The deck owns transport in tabletop mode, so
-                                  // the overlay bar is not built at all there.
-                                  if (widget.active && !_tabletop)
+                                  // The deck owns transport while folded, so the
+                                  // overlay bar is not built at all there.
+                                  if (widget.active && !_folded)
                                     LayoutId(
                                       key: const ValueKey(
                                         'player-control-bar-layer',
@@ -4139,18 +4465,64 @@ extension on PlaybackSnapshot {
       : position;
 }
 
-class _PlayerFullScreenRoute<T> extends RawDialogRoute<T> {
+/// Fullscreen player route.
+///
+/// Deliberately not a [RawDialogRoute]. That class wraps its page in a
+/// [DisplayFeatureSubScreen], whose entire purpose is to confine a dialog to
+/// the sub-screen on one side of the crease and to strip the display features
+/// from the MediaQuery it publishes. On a half-folded panel that puts the whole
+/// player into the upper panel — the one the crease was supposed to reserve for
+/// the picture — and leaves the lower panel showing the page underneath, which
+/// is why the deck ended up sharing the top half with the video.
+///
+/// The player is a full-window page, so it takes the plain popup route: the
+/// same barrier, the same pop interception and the same transition, without a
+/// sub-screen wrapper.
+class _PlayerFullScreenRoute<T> extends PopupRoute<T> {
   _PlayerFullScreenRoute({
-    required super.pageBuilder,
+    required this.pageBuilder,
     required super.requestFocus,
-    required super.barrierDismissible,
-    required super.barrierLabel,
-    required super.transitionDuration,
+    required this.barrierDismissible,
+    required this.barrierLabel,
+    required this.transitionDuration,
     required this.onPopRequested,
   });
 
+  final RoutePageBuilder pageBuilder;
+
+  @override
+  final bool barrierDismissible;
+
+  @override
+  final String? barrierLabel;
+
+  @override
+  final Duration transitionDuration;
+
   final VoidCallback? onPopRequested;
   bool allowPop = false;
+
+  @override
+  Color? get barrierColor => const Color(0x80000000);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => Semantics(
+    scopesRoute: true,
+    explicitChildNodes: true,
+    child: pageBuilder(context, animation, secondaryAnimation),
+  );
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(opacity: animation, child: child);
 
   @override
   bool didPop(T? result) {
@@ -4166,6 +4538,59 @@ class _PlayerFullScreenRoute<T> extends RawDialogRoute<T> {
 class _WindowFullScreenState {
   Object? owner;
   Future<void> commands = Future.value();
+}
+
+/// Places a card on the panel resting on the table.
+///
+/// Anchored to the bottom of the window so the keyboard never covers it, and
+/// bounded by the room the lower panel actually has: a card taller than that
+/// scrolls inside itself instead of growing across the bend.
+class _LowerPanelComposer extends StatelessWidget {
+  const _LowerPanelComposer({required this.child});
+
+  /// Smallest card worth keeping inside the lower panel. Below this the panel is
+  /// not a usable place for a composer at all and the window is used instead.
+  static const _minPanelCardHeight = 120.0;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    // Live fold reading, not the one from open time: the user can unfold while
+    // typing, and a card pinned to a crease that no longer exists would hang in
+    // the middle of the screen. Without the hold this is just a bottom sheet.
+    final fold = FoldStateScope.of(context);
+    final panelBottom = fold.isLaptop ? fold.creaseBounds?.bottom : null;
+    final keyboard = media.viewInsets.bottom;
+    final lower = panelBottom == null
+        ? media.size.height
+        : media.size.height - panelBottom;
+    // The card belongs to the panel that lies on the table: growing past the
+    // bend would put half of it on the hinge, which is exactly what the split
+    // layout exists to avoid. It is therefore bounded by the panel first, and
+    // only a panel too small to hold any usable card borrows the window back —
+    // still stopping short of the keyboard rather than off-screen.
+    final panelRoom = lower - 24;
+    final windowRoom = media.size.height - keyboard - 48;
+    final maxHeight = panelRoom >= _minPanelCardHeight
+        ? math.min(panelRoom, windowRoom)
+        : math.max(_minPanelCardHeight, windowRoom);
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 12 + media.padding.left,
+          right: 12 + media.padding.right,
+          bottom: keyboard + 12 + media.padding.bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 560, maxHeight: maxHeight),
+          child: child,
+        ),
+      ),
+    );
+  }
 }
 
 class _PlaybackViewers extends ConsumerWidget {

@@ -57,6 +57,83 @@ Future<T?> showAppDialog<T>({
   );
 }
 
+/// Shows [builder] over the window without a scrim and without confining it.
+///
+/// Every `RawDialogRoute` — including the one [showAppDialog] pushes — wraps its
+/// page in a `DisplayFeatureSubScreen`, which confines the content to the
+/// sub-screen on one side of the crease and repaints a full-window barrier. On a
+/// half-folded device that puts a dialog into the panel the user is watching and
+/// dims the panel lying on the table. This route keeps the barrier transparent
+/// and lets [builder] position itself.
+Future<T?> showUnconfinedDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  // The barrier is dismissible by default, and a dismissible barrier without a
+  // label is a black hole for a screen reader. Making the label explicit is
+  // cheaper than a dialog nobody can dismiss on purpose.
+  required String barrierLabel,
+  bool barrierDismissible = true,
+  Duration transitionDuration = const Duration(milliseconds: 160),
+}) {
+  final navigator = Navigator.of(context);
+  return navigator.push<T>(
+    _UnconfinedDialogRoute<T>(
+      builder: builder,
+      barrierDismissible: barrierDismissible,
+      barrierLabel: barrierLabel,
+      transitionDuration: transitionDuration,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    ),
+  );
+}
+
+class _UnconfinedDialogRoute<T> extends PopupRoute<T> {
+  _UnconfinedDialogRoute({
+    required this.builder,
+    required this.barrierDismissible,
+    required this.barrierLabel,
+    required this.transitionDuration,
+    required this.themes,
+  });
+
+  final WidgetBuilder builder;
+  final CapturedThemes themes;
+
+  @override
+  final bool barrierDismissible;
+
+  @override
+  final String? barrierLabel;
+
+  @override
+  final Duration transitionDuration;
+
+  /// Nothing may be dimmed: the player above the dialog is still live output.
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => themes.wrap(
+    Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      child: Builder(builder: builder),
+    ),
+  );
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(opacity: animation, child: child);
+}
+
 /// The OS already animates the keyboard inset. Consume it immediately before
 /// Dialog adds its margins, so Dialog's default animation cannot lag behind
 /// the keyboard. Keep the child mounted and avoid applying the inset twice.

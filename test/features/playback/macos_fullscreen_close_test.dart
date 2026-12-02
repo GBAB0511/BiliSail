@@ -192,7 +192,7 @@ void main() {
           final presentation = tester.element(
             mini
                 ? find.byKey(const ValueKey('mini-player'))
-                : find.byType(Dialog),
+                : find.byKey(const ValueKey('player-fullscreen-surface')),
           );
           expect(View.of(presentation).viewId, window.viewId);
           expect(Navigator.of(presentation), isNot(same(browserNavigator)));
@@ -212,6 +212,10 @@ void main() {
           window.requestClose();
           await tester.pumpAndSettle();
           expect(find.byType(Dialog), findsNothing);
+          expect(
+            find.byKey(const ValueKey('player-fullscreen-surface')),
+            findsNothing,
+          );
           expect(find.byType(PlaybackPanel), findsNothing);
           expect(find.byKey(const ValueKey('mini-player')), findsNothing);
           if (mini) expect(miniTransitions, List.filled(round + 1, true));
