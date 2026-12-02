@@ -121,7 +121,8 @@ void main() {
       await tester.tap(field);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 130));
-      expect(tester.getRect(field).left, greaterThan(initial.left));
+      // The field docks at the far right and slides left toward the center.
+      expect(tester.getRect(field).left, lessThan(initial.left));
       expect(tester.getRect(account), initialAccount);
       expect(account.hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();

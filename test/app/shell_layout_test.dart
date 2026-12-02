@@ -120,7 +120,7 @@ void main() {
             reason: '$display $viewport',
           );
           expect(
-            find.byKey(const ValueKey('workspace-nav-home')),
+            find.byKey(const ValueKey('workspace-brand-logo')),
             bottom ? findsNothing : findsOneWidget,
             reason: '$display $viewport',
           );
@@ -172,7 +172,10 @@ void main() {
         find.byKey(const ValueKey('workspace-bottom-navigation')),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('workspace-nav-home')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('workspace-brand-logo')),
+        findsOneWidget,
+      );
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
@@ -351,7 +354,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       final image = tester.widget<Image>(
-        find.byKey(const ValueKey('workspace-brand-logo')),
+        find.descendant(
+          of: find.byKey(const ValueKey('workspace-brand-logo')),
+          matching: find.byType(Image),
+        ),
       );
       expect(
         (image.image as AssetImage).assetName,
@@ -995,7 +1001,9 @@ void main() {
       'wide mobile search at $location opens a dedicated page',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(900, 320);
+        // Wide enough to keep the inline search field next to the channel
+        // strip; the collapsed button state is covered separately below.
+        tester.view.physicalSize = const Size(1100, 320);
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
           ProviderScope(
@@ -1056,6 +1064,54 @@ void main() {
       }),
     );
   }
+
+  testWidgets(
+    'narrow inline header collapses the search field into a right docked button',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 320);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: BiliAppShell(
+              location: '/',
+              pageBuilder: (context, tab) => const SizedBox.expand(
+                key: ValueKey('workspace-page'),
+              ),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final search = find.byKey(const ValueKey('workspace-search'));
+      expect(
+        find.descendant(of: search, matching: find.byType(TextField)),
+        findsNothing,
+      );
+      final button = tester.widget<IconButton>(search);
+      expect(button.tooltip, '搜索');
+      // The button stays pinned to the trailing edge of the header.
+      final header = tester.getRect(
+        find.byKey(const ValueKey('workspace-common-tools')),
+      );
+      expect(tester.getRect(search).right, greaterThan(header.right - 40));
+      expect(tester.getRect(search).width, lessThan(60));
+
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('search-page-input'));
+      expect(input, findsOneWidget);
+      final editor = tester.widget<EditableText>(
+        find.descendant(of: input, matching: find.byType(EditableText)),
+      );
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets('keyboard height changes retain active and hidden page widgets', (
     tester,

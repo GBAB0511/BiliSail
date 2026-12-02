@@ -80,7 +80,11 @@ void main() {
               rail,
             );
           }
-          expect(find.text('哔帆'), rail == 164 ? findsOneWidget : findsNothing);
+          // The side rail is icon only; the brand row is the logo itself.
+          expect(
+            find.byKey(const ValueKey('workspace-brand-logo')),
+            rail == 0 ? findsNothing : findsOneWidget,
+          );
           expect(tester.element(find.byType(FeedScreen)), same(feed));
           expect(
             repository.calls,

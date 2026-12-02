@@ -155,18 +155,19 @@ void main() {
             width < 600 || width > 900 ? findsNothing : findsOneWidget,
           );
           if (width >= 600) {
-            final home = find.byKey(const ValueKey('workspace-nav-home'));
-            final icon = tester.getRect(
-              find.descendant(of: home, matching: find.byType(Icon)),
+            // Sidebar navigation is icon-only; the home destination is now
+            // served by the tappable brand logo.
+            final featured = find.byKey(const ValueKey('workspace-nav-featured'));
+            expect(
+              find.descendant(of: featured, matching: find.byType(Icon)),
+              findsOneWidget,
             );
-            final label = tester.getRect(
-              find.descendant(of: home, matching: find.text('首页')),
+            expect(find.text('精选'), findsNothing);
+            expect(find.text('首页'), findsNothing);
+            expect(
+              find.byKey(const ValueKey('workspace-brand-logo')),
+              findsOneWidget,
             );
-            if (expectedWidth == 164) {
-              expect(icon.right, lessThan(label.left));
-            } else {
-              expect(icon.bottom, lessThan(label.top));
-            }
           }
           expect(
             tester.element(find.byKey(const ValueKey('content'))),

@@ -19,6 +19,7 @@ import '../features/search/presentation/search_category_bar.dart';
 import '../features/search/presentation/search_entry_header.dart';
 import '../core/presentation/workspace_activity.dart';
 import '../core/presentation/mobile_playback_status_bar.dart';
+import '../core/presentation/debug_tools_entry.dart';
 import '../core/presentation/page_back_scope.dart';
 import '../core/presentation/predictive_back_region.dart';
 import '../core/presentation/history_back_region.dart';
@@ -178,6 +179,7 @@ final class BiliAppShell extends StatefulWidget {
     this.sidebarExpandedWidth = 1600,
     this.navigationBarMode = NavigationBarMode.automatic,
     this.showFeaturedNavigation = true,
+    this.showDynamicNavigation = true,
     this.sidebarCollapsed,
     this.defaultDynamicTab = DynamicPageTab.dynamic,
     this.onSidebarCollapsedChanged,
@@ -185,6 +187,7 @@ final class BiliAppShell extends StatefulWidget {
     this.playbackWindowBuilder,
     this.onActivateBrowser,
     this.onExitRequested,
+    this.debugTools,
   });
   final ShortcutSettings shortcuts;
   final AppIconPreference appIcon;
@@ -198,6 +201,7 @@ final class BiliAppShell extends StatefulWidget {
   final int sidebarExpandedWidth;
   final NavigationBarMode navigationBarMode;
   final bool showFeaturedNavigation;
+  final bool showDynamicNavigation;
   final bool? sidebarCollapsed;
   final DynamicPageTab defaultDynamicTab;
   final ValueChanged<bool>? onSidebarCollapsedChanged;
@@ -205,6 +209,9 @@ final class BiliAppShell extends StatefulWidget {
   final WorkspaceWindowBuilder? playbackWindowBuilder;
   final VoidCallback? onActivateBrowser;
   final Future<void> Function()? onExitRequested;
+
+  /// 调试构建才有值；release 下为 null，导航入口不会出现。
+  final DebugToolsEntry? debugTools;
   final String location;
   final Widget child;
   final WidgetBuilder? accountBuilder;
@@ -278,7 +285,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
   List<WorkspaceSection> get _primarySections => [
     WorkspaceSection.home,
     if (widget.showFeaturedNavigation) WorkspaceSection.featured,
-    WorkspaceSection.dynamic,
+    if (widget.showDynamicNavigation) WorkspaceSection.dynamic,
     if (!_compactChannels) WorkspaceSection.live,
     WorkspaceSection.mine,
   ];
@@ -286,6 +293,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
     ..._primarySections,
     if (!_compactChannels) WorkspaceSection.settings,
   ];
+
+  void _openDebugTools(DebugToolsEntry tools) {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(builder: tools.builder),
+    );
+  }
 
   bool _usesBottomNavigation(double width) {
     final compact = _compactLayout(width);
@@ -1676,7 +1689,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           excluding: !visible,
           child: IgnorePointer(
             ignoring: !visible,
-            child: _sideNavigation(context, extended: extended),
+            child: _sideNavigation(context),
           ),
         ),
       ),
@@ -1716,7 +1729,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _sideNavigation(BuildContext context, {required bool extended}) {
+  Widget _sideNavigation(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final section = sectionForLocation(
       _frameTab(context).location,
@@ -1728,7 +1741,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       bool selected,
       VoidCallback onTap, {
       Key? key,
-      bool iconOnly = false,
     }) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       child: Tooltip(
@@ -1741,79 +1753,23 @@ final class _BiliAppShellState extends State<BiliAppShell>
             borderRadius: BorderRadius.circular(12),
             onTap: onTap,
             child: Semantics(
-              label: iconOnly ? label : null,
+              label: label,
               selected: selected,
               button: true,
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: extended ? 14 : 4,
-                  vertical: iconOnly ? 8 : 13,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 10,
                 ),
-                child: iconOnly
-                    ? Center(
-                        child: Icon(
-                          icon,
-                          size: 21,
-                          color: selected
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
-                        ),
-                      )
-                    : extended
-                    ? Row(
-                        children: [
-                          Icon(
-                            icon,
-                            size: 21,
-                            color: selected
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: selected
-                                    ? colors.primary
-                                    : colors.onSurface,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          Icon(
-                            icon,
-                            size: 21,
-                            color: selected
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 17 / 12,
-                              color: selected
-                                  ? colors.primary
-                                  : Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.color,
-                            ),
-                          ),
-                        ],
-                      ),
+                child: Center(
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: selected
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),
@@ -1822,7 +1778,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compactTools = constraints.maxHeight < 430;
         return Column(
           key: const ValueKey('workspace-side-navigation'),
           children: [
@@ -1833,43 +1788,43 @@ final class _BiliAppShellState extends State<BiliAppShell>
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(bottom: 24),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Image.asset(
-                          widget.appIcon.asset,
-                          key: const ValueKey('workspace-brand-logo'),
-                          width: 36,
-                          height: 36,
-                          excludeFromSemantics: true,
-                        ),
-                        if (extended) ...[
-                          const SizedBox(width: 9),
-                          Flexible(
-                            child: Text(
-                              '哔帆',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleLarge
-                                  ?.copyWith(fontWeight: FontWeight.w700),
+                    child: Center(
+                      child: Tooltip(
+                        message: '返回首页',
+                        child: Semantics(
+                          label: '返回首页',
+                          button: true,
+                          child: InkWell(
+                            key: const ValueKey('workspace-brand-logo'),
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _selectSection(
+                              WorkspaceSection.home,
+                              compact: _compactChannels,
+                            ),
+                            child: Image.asset(
+                              widget.appIcon.asset,
+                              width: 36,
+                              height: 36,
+                              excludeFromSemantics: true,
                             ),
                           ),
-                        ],
-                      ],
+                        ),
+                      ),
                     ),
                   ),
                   for (final item in _primarySections)
-                    entry(
-                      item.label,
-                      _sectionIcon(
-                        item,
-                        selected:
-                            !_frameTab(context).isPlayback && section == item,
+                    if (item != WorkspaceSection.home)
+                      entry(
+                        item.label,
+                        _sectionIcon(
+                          item,
+                          selected:
+                              !_frameTab(context).isPlayback && section == item,
+                        ),
+                        !_frameTab(context).isPlayback && section == item,
+                        () => _selectSection(item, compact: _compactChannels),
+                        key: ValueKey('workspace-nav-${item.name}'),
                       ),
-                      !_frameTab(context).isPlayback && section == item,
-                      () => _selectSection(item, compact: _compactChannels),
-                      key: ValueKey('workspace-nav-${item.name}'),
-                    ),
                 ],
               ),
             ),
@@ -1900,7 +1855,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
                           compact: false,
                         ),
                         key: const ValueKey('workspace-nav-messages'),
-                        iconOnly: compactTools,
                       ),
                       entry(
                         '下载',
@@ -1911,7 +1865,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
                           compact: false,
                         ),
                         key: const ValueKey('workspace-nav-downloads'),
-                        iconOnly: compactTools,
                       ),
                       entry(
                         '设置',
@@ -1922,8 +1875,15 @@ final class _BiliAppShellState extends State<BiliAppShell>
                           compact: false,
                         ),
                         key: const ValueKey('workspace-nav-settings'),
-                        iconOnly: compactTools,
                       ),
+                      if (widget.debugTools case final tools?)
+                        entry(
+                          tools.label,
+                          tools.icon,
+                          false,
+                          () => _openDebugTools(tools),
+                          key: const ValueKey('workspace-nav-debug-tools'),
+                        ),
                     ],
                   ),
                 ),
@@ -1970,6 +1930,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
       }),
       selectedIndex: sections.indexOf(selected),
       onDestinationSelected: (index) {
+        if (index >= sections.length) {
+          if (widget.debugTools case final tools?) _openDebugTools(tools);
+          return;
+        }
         if (sections[index] != selected || !atSelectedDestination) {
           _selectSection(sections[index], compact: true);
         }
@@ -1984,6 +1948,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
               size: _bottomNavigationIconSize,
             ),
             label: item.label,
+          ),
+        if (widget.debugTools case final tools?)
+          NavigationDestination(
+            key: const ValueKey('workspace-bottom-debug-tools'),
+            icon: Icon(tools.icon, size: _bottomNavigationIconSize),
+            label: tools.label,
           ),
       ],
     );
@@ -2041,6 +2011,53 @@ final class _BiliAppShellState extends State<BiliAppShell>
                                   maxScaleFactor: 1.3,
                                   child: Text(
                                     section.label,
+                                    style: _bottomNavigationLabelStyle.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (widget.debugTools case final tools?)
+                Expanded(
+                  child: Tooltip(
+                    message: tools.label,
+                    child: Semantics(
+                      selected: false,
+                      button: true,
+                      label: tools.label,
+                      child: InkWell(
+                        key: const ValueKey('workspace-bottom-debug-tools'),
+                        onTap: () => _openDebugTools(tools),
+                        child: Center(
+                          child: ExcludeSemantics(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // 与其它项共用指示器占位，避免图标高度跳动。
+                                Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    const NavigationIndicator(
+                                      animation: kAlwaysDismissedAnimation,
+                                    ),
+                                    Icon(
+                                      tools.icon,
+                                      size: _bottomNavigationIconSize,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
+                                MediaQuery.withClampedTextScaling(
+                                  maxScaleFactor: 1.3,
+                                  child: Text(
+                                    tools.label,
                                     style: _bottomNavigationLabelStyle.copyWith(
                                       color: colors.onSurfaceVariant,
                                     ),
@@ -2302,10 +2319,15 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final tabs = channelsForSection(section, compact: _compactChannels);
     final equalWidthTabs = compact && section == WorkspaceSection.dynamic;
     return SizedBox(
-      height: PageTabStyle.barHeight,
+      height: 46,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final buttonStyle = PageTabStyle.buttonStyle(context, fontSize: 14);
+          final buttonStyle = PageTabStyle.buttonStyle(
+            context,
+            fontSize: 14,
+          ).copyWith(
+            minimumSize: WidgetStatePropertyAll(const Size(48, 34)),
+          );
           return _horizontalTabs(
             key: const ValueKey('home-channel-strip'),
             padding: equalWidthTabs

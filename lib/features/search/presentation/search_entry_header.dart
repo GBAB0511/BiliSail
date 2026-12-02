@@ -59,6 +59,15 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
     _overlay.show();
   }
 
+  void _showCollapsed() {
+    _show();
+    // The collapsed button expands into the field; hand focus over so typing
+    // works immediately, matching a direct tap on the field.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focus.canRequestFocus) _focus.requestFocus();
+    });
+  }
+
   void _close() {
     if (!_open) return;
     _overlay.hide();
@@ -137,70 +146,77 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       final duration = shouldReduceMotion(context)
           ? Duration.zero
           : const Duration(milliseconds: 260);
-      final toolWidth = inline
-          ? (constraints.maxWidth >= 1300 ? 470.0 : 380.0)
-          : constraints.maxWidth;
-      final expandedWidth = math.min(480.0, constraints.maxWidth - 20);
-      final tools = Row(
-        children: [
-          Expanded(
-            child: OverlayPortal.overlayChildLayoutBuilder(
-              controller: _overlay,
-              overlayChildBuilder: _buildOverlay,
-              child: TapRegion(
-                groupId: _tapGroup,
-                onTapOutside: (_) => _close(),
-                child: SizedBox(
-                  height: 36,
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.escape): _close,
-                    },
-                    child: _SearchFieldScrollBoundary(
-                      child: ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: widget.controller,
-                        builder: (context, value, child) => TextField(
-                          key: const ValueKey('workspace-search'),
-                          controller: widget.controller,
-                          focusNode: _focus,
-                          readOnly: useSearchPage,
-                          onTap: useSearchPage ? _openSearchPage : _show,
-                          textInputAction: TextInputAction.search,
-                          style: const TextStyle(fontSize: 13),
-                          onSubmitted: _submit,
-                          decoration: InputDecoration(
-                            hintText: '搜索视频、UP 主、番剧',
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+      final maxWidth = constraints.maxWidth;
+      final expandedWidth = math.min(480.0, maxWidth - 20);
+      // 单行布局宽度不足以同时容纳导航和搜索框时，搜索收成按钮钉在最右。
+      // The inset leaves room for the channel strip to stay tappable.
+      final collapsed = inline && maxWidth < 900;
+      final dockWidth = collapsed
+          ? 44.0
+          : (maxWidth >= 1300 ? 470.0 : 380.0);
+
+      Widget searchTool({required bool button}) {
+        if (button) {
+          return IconButton(
+            key: const ValueKey('workspace-search'),
+            tooltip: '搜索',
+            onPressed: useSearchPage ? _openSearchPage : _showCollapsed,
+            icon: const Icon(BiliIcons.search, size: 18),
+          );
+        }
+        return OverlayPortal.overlayChildLayoutBuilder(
+          controller: _overlay,
+          overlayChildBuilder: _buildOverlay,
+          child: TapRegion(
+            groupId: _tapGroup,
+            onTapOutside: (_) => _close(),
+            child: SizedBox(
+              height: 36,
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): _close,
+                },
+                child: _SearchFieldScrollBoundary(
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: widget.controller,
+                    builder: (context, value, child) => TextField(
+                      key: const ValueKey('workspace-search'),
+                      controller: widget.controller,
+                      focusNode: _focus,
+                      readOnly: useSearchPage,
+                      onTap: useSearchPage ? _openSearchPage : _show,
+                      textInputAction: TextInputAction.search,
+                      style: const TextStyle(fontSize: 13),
+                      onSubmitted: _submit,
+                      decoration: InputDecoration(
+                        hintText: '搜索视频、UP 主、番剧',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (value.text.isNotEmpty)
+                              IconButton(
+                                tooltip: '清空输入',
+                                onPressed: () {
+                                  widget.controller.clear();
+                                  if (!useSearchPage) _focus.requestFocus();
+                                },
+                                icon: const Icon(Icons.close, size: 18),
+                              ),
+                            IconButton(
+                              tooltip: '搜索',
+                              onPressed: useSearchPage
+                                  ? _openSearchPage
+                                  : () =>
+                                        widget.controller.text.trim().isEmpty
+                                      ? _show()
+                                      : _submit(widget.controller.text),
+                              icon: const Icon(BiliIcons.search, size: 18),
                             ),
-                            suffixIcon: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (value.text.isNotEmpty)
-                                  IconButton(
-                                    tooltip: '清空输入',
-                                    onPressed: () {
-                                      widget.controller.clear();
-                                      if (!useSearchPage) _focus.requestFocus();
-                                    },
-                                    icon: const Icon(Icons.close, size: 18),
-                                  ),
-                                IconButton(
-                                  tooltip: '搜索',
-                                  onPressed: useSearchPage
-                                      ? _openSearchPage
-                                      : () =>
-                                            widget.controller.text
-                                                .trim()
-                                                .isEmpty
-                                            ? _show()
-                                            : _submit(widget.controller.text),
-                                  icon: const Icon(BiliIcons.search, size: 18),
-                                ),
-                              ],
-                            ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -209,42 +225,15 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
               ),
             ),
           ),
-          if (widget.trailing case final trailing?)
-            _collapsingTool(trailing, inline: inline, duration: duration),
-        ],
-      );
+        );
+      }
+
+      final buttonMode = collapsed && !_open;
+      final tool = searchTool(button: buttonMode);
       return SizedBox(
-        height: inline ? 58 : 52,
+        height: inline ? 46 : 52,
         child: Stack(
           children: [
-            if (inline && widget.navigation != null)
-              Positioned.fill(
-                left: toolWidth,
-                child: IgnorePointer(
-                  ignoring: _open,
-                  child: ExcludeFocus(
-                    excluding: _open,
-                    child: ExcludeSemantics(
-                      excluding: _open,
-                      child: TweenAnimationBuilder<double>(
-                        duration: duration,
-                        tween: Tween(end: _open ? 1 : 0),
-                        builder: (context, value, child) => Opacity(
-                          opacity: 1 - value,
-                          child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(
-                              sigmaX: value * 5,
-                              sigmaY: value * 5,
-                            ),
-                            child: child,
-                          ),
-                        ),
-                        child: widget.navigation,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             Positioned.fill(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -254,35 +243,79 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, searchConstraints) {
-                          final leadingWidth =
-                              constraints.maxWidth -
-                              searchConstraints.maxWidth -
-                              20;
-                          // Keep the search centered in the whole header while
-                          // the account and back controls retain their space.
+                          // In the two-row (narrow) layout the field keeps its
+                          // original behavior: fill the remaining width and
+                          // stay put. Docking and fade only apply to the inline
+                          // single-row layout.
+                          final searchWidth = !inline
+                              ? searchConstraints.maxWidth
+                              : _open
+                              ? math.min(
+                                  expandedWidth - 20,
+                                  searchConstraints.maxWidth,
+                                )
+                              : math.min(
+                                  dockWidth - 20,
+                                  searchConstraints.maxWidth,
+                                );
+                          // Navigation starts right after the account column and
+                          // runs under the search area; its trailing edge fades.
+                          // The search docks at the far right and slides to the
+                          // header center while the overlay is open.
+                          final left = !inline
+                              ? 0.0
+                              : _open
+                              ? math.max(
+                                  0.0,
+                                  (maxWidth - expandedWidth) / 2 -
+                                      (maxWidth -
+                                          searchConstraints.maxWidth -
+                                          20),
+                                )
+                              : searchConstraints.maxWidth - searchWidth;
+                          final searchSlot = AnimatedPositioned(
+                            duration: duration,
+                            curve: Curves.easeInOutCubic,
+                            left: buttonMode ? null : left,
+                            top: 0,
+                            bottom: 0,
+                            width: buttonMode ? null : searchWidth,
+                            right: buttonMode ? 0 : null,
+                            child: Row(
+                              mainAxisSize: buttonMode
+                                  ? MainAxisSize.min
+                                  : MainAxisSize.max,
+                              mainAxisAlignment: buttonMode
+                                  ? MainAxisAlignment.end
+                                  : MainAxisAlignment.start,
+                              children: [
+                                if (buttonMode) ...[
+                                  ?widget.trailing,
+                                  tool,
+                                ] else ...[
+                                  Expanded(child: tool),
+                                  if (widget.trailing case final trailing?)
+                                    _collapsingTool(
+                                      trailing,
+                                      inline: inline,
+                                      duration: duration,
+                                    ),
+                                ],
+                              ],
+                            ),
+                          );
                           return Stack(
                             children: [
-                              AnimatedPositioned(
-                                duration: duration,
-                                curve: Curves.easeInOutCubic,
-                                left: inline && _open
-                                    ? math.max(
-                                        0,
-                                        (constraints.maxWidth - expandedWidth) /
-                                                2 -
-                                            leadingWidth,
-                                      )
-                                    : 0,
-                                width: inline && _open
-                                    ? math.min(
-                                        expandedWidth - 20,
-                                        searchConstraints.maxWidth,
-                                      )
-                                    : toolWidth - 20 - leadingWidth,
-                                top: 0,
-                                bottom: 0,
-                                child: tools,
-                              ),
+                              if (inline && widget.navigation != null)
+                                Positioned.fill(
+                                  child: _fadingNavigation(
+                                    widget.navigation!,
+                                    fadeWidth: buttonMode ? 44 : searchWidth,
+                                    open: _open,
+                                    duration: duration,
+                                  ),
+                                ),
+                              searchSlot,
                             ],
                           );
                         },
@@ -351,6 +384,55 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       ),
     );
   }
+
+  Widget _fadingNavigation(
+    Widget child, {
+    required double fadeWidth,
+    required bool open,
+    required Duration duration,
+  }) => IgnorePointer(
+    ignoring: open,
+    child: ExcludeFocus(
+      excluding: open,
+      child: ExcludeSemantics(
+        excluding: open,
+        child: TweenAnimationBuilder<double>(
+          duration: duration,
+          tween: Tween(end: open ? 1 : 0),
+          builder: (context, value, child) => Opacity(
+            opacity: 1 - value,
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: value * 5,
+                sigmaY: value * 5,
+              ),
+              child: child,
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final fadeStart = width > 0
+                  ? (1 - (fadeWidth + 8) / width).clamp(0.0, 1.0)
+                  : 1.0;
+              return ShaderMask(
+                shaderCallback: (bounds) => LinearGradient(
+                  colors: const [
+                    Color(0xFFFFFFFF),
+                    Color(0xFFFFFFFF),
+                    Color(0x00FFFFFF),
+                  ],
+                  stops: [0.0, fadeStart, 1.0],
+                ).createShader(bounds),
+                blendMode: BlendMode.dstIn,
+                child: child,
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _collapsingTool(
     Widget child, {
