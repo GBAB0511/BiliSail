@@ -105,6 +105,11 @@ android {
         }
     }
 
+    buildFeatures {
+        // 调试页的设备探测用 BuildConfig.DEBUG 守卫，release 下由 R8 折叠为 false。
+        buildConfig = true
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (isDevelopmentBuild || usePreviewSigning) "debug" else "release")
