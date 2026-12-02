@@ -49,6 +49,34 @@ void main() {
     expect(result.reason, 'invalidAmplitudes');
   });
 
+  test('滚轮走 wheel 方法，振幅按每个振动段一个值上送', () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          calls.add(call);
+          return {'performedPath': 'miHaptic', 'durationMs': 252};
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, null),
+    );
+
+    final wheel = await VibrationManager.instance.performWheel();
+    expect(calls.single.method, 'wheel');
+    expect(wheel.path, HapticPath.miHaptic);
+    expect(wheel.durationMs, 252);
+
+    // 半长的振幅数组是约定的一部分：等长展开由原生负责，这里不能被本地校验拦下。
+    await VibrationManager.instance.performPattern(
+      timings: const [0, 12, 55, 8],
+      amplitudes: const [250, 140],
+    );
+    final arguments = calls.last.arguments as Map;
+    expect(calls.last.method, 'pattern');
+    expect(arguments['timings'], [0, 12, 55, 8]);
+    expect(arguments['amplitudes'], [250, 140]);
+  });
+
   test('原生处理器缺失时不抛异常', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, null);

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/input/input_stroke.dart';
 import '../../../core/input/shortcut_dispatcher.dart';
+import '../../../core/platform/vibration_manager.dart';
 import '../../../domain/playback_rates.dart';
 import '../../settings/domain/shortcut_settings.dart';
 import 'playback_session.dart';
@@ -141,6 +142,9 @@ final class PlaybackShortcutController extends ChangeNotifier {
         : settings().holdRate;
     _touchHoldRate = rate;
     _beginRateHold(rate: rate);
+    // 放在触摸分支而不是 _beginRateHold：键盘长按同样会提速，但桌面/外接键盘
+    // 不该为一次按键发声，触感只回应"手指按住了画面"这个动作。
+    unawaited(VibrationManager.instance.performLongPress());
   }
 
   void moveTouchHold({required double dx, required double dy}) {

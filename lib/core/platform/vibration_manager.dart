@@ -43,7 +43,9 @@ final class HapticResult {
 
   final HapticPath path;
 
-  /// 仅 [HapticPath.skipped] 与部分原生错误带原因。
+  /// [reason] 通常在 [HapticPath.skipped] 时说明为什么没执行，例如 `noVibrator`、
+  /// `notAndroid`、`waveformRejected`；成功但降级时也会带上提示，例如振幅被
+  /// 设备丢弃时的 `amplitudeDropped`。
   final String? reason;
 
   /// 效果的名义时长，仅用于调试展示；实际手感由系统决定。
@@ -93,14 +95,21 @@ final class VibrationManager {
   Future<HapticResult> performLongPress() =>
       _perform(_HapticSemantic.longPress);
 
+  /// 滚轮/刻度反馈：两端各一记清脆的点，中间一段绵密的滑动感。
+  ///
+  /// 适合"滚到顶/到底"这类有明确起点终点的滚动收束；持续滚动的高频刻度
+  /// 不要每帧调它，一次手势只发一次。设备不支持或系统关闭触感时静默跳过。
+  Future<HapticResult> performWheel() => _perform(_HapticSemantic.wheel);
+
   /// 自定义节奏。
   ///
   /// [timings] 沿用 Android 波形约定：从静默段开始，按毫秒交替静默与振动。
   /// 例如 `[0, 20, 60, 30]` 表示立即振 20ms、停 60ms、再振 30ms。
   ///
-  /// [amplitudes] 为每个振动段指定 0–255 的强度，长度须为 `timings.length / 2`；
-  /// 设备不支持振幅控制时会退回纯时序波形。`repeat` 为 -1 表示不循环，
-  /// 否则表示从第几个片段开始循环。
+  /// [amplitudes] 为每个振动段指定 0–255 的强度，长度须为 `timings.length / 2`
+  /// （每个振动段一个值，不要与 timings 对齐）；原生侧会展开成平台要求的等长
+  /// 数组，设备不支持振幅控制时会退回纯时序波形。`repeat` 为 -1 表示不循环，
+  /// 否则表示从第几个片段开始循环，循环效果必须用 [cancel] 停止。
   Future<HapticResult> performPattern({
     required List<int> timings,
     List<int>? amplitudes,
@@ -150,6 +159,8 @@ final class VibrationManager {
     _HapticSemantic.click => HapticFeedback.selectionClick(),
     _HapticSemantic.confirm => HapticFeedback.mediumImpact(),
     _HapticSemantic.longPress => HapticFeedback.heavyImpact(),
+    // iOS 没有可编排的波形，整段滚轮退化成一次轻选触感。
+    _HapticSemantic.wheel => HapticFeedback.selectionClick(),
   };
 
   Future<HapticResult> _invoke(
@@ -190,7 +201,8 @@ final class VibrationManager {
 enum _HapticSemantic {
   click('click'),
   confirm('confirm'),
-  longPress('longPress');
+  longPress('longPress'),
+  wheel('wheel');
 
   const _HapticSemantic(this.method);
 

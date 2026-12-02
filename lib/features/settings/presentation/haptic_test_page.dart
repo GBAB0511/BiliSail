@@ -103,6 +103,17 @@ class _HapticTestPageState extends State<HapticTestPage> {
     );
   }
 
+  /// 与原生 WHEEL_TIMINGS / WHEEL_AMPLITUDES 同一组参数。
+  ///
+  /// 留着它才能把"手写波形"和"内置滚轮语义"放在同一台机器上对比，手感差异
+  /// 才说明问题出在波形本身还是厂商引擎那一级。
+  void _fillWheelRecipe() {
+    _timings.text = '0, 12, 55, 8, 14, 8, 14, 8, 14, 8, 14, 8, 14, 8, 55, 12';
+    _amplitudes.text = '250, 140, 170, 140, 175, 145, 165, 250';
+    _repeat.text = '-1';
+    setState(() => _patternError = null);
+  }
+
   /// 空输入返回 null，非法片段返回 null；两者在调用处合并提示。
   List<int>? _parseSegments(String raw) {
     if (raw.trim().isEmpty) return null;
@@ -151,6 +162,10 @@ class _HapticTestPageState extends State<HapticTestPage> {
                     'performLongPress',
                     () => VibrationManager.instance.performLongPress(),
                   ),
+                  _action(
+                    'performWheel',
+                    () => VibrationManager.instance.performWheel(),
+                  ),
                   _action('cancel', () => VibrationManager.instance.cancel()),
                 ],
               ),
@@ -176,18 +191,23 @@ class _HapticTestPageState extends State<HapticTestPage> {
                 ),
               ],
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   FilledButton.tonal(
                     onPressed: _playPattern,
                     child: const Text('执行'),
                   ),
-                  const SizedBox(width: 8),
                   OutlinedButton(
                     onPressed: () => unawaited(
                       _run('cancel', () => VibrationManager.instance.cancel()),
                     ),
                     child: const Text('停止'),
+                  ),
+                  TextButton(
+                    onPressed: _fillWheelRecipe,
+                    child: const Text('填入滚轮配方'),
                   ),
                 ],
               ),

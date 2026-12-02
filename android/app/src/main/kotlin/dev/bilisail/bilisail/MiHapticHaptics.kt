@@ -64,7 +64,11 @@ internal class MiHapticHaptics private constructor(
 
         /**
          * HE 描述：click 用单个 transient，confirm 用两次间隔 78ms 的瞬态，
-         * longPress 用带包络的 180ms continuous。HE 最多 16 个 event，这里远低于上限。
+         * longPress 用带包络的 180ms continuous。
+         *
+         * wheel 刻意不用 continuous：Curve 是插值出来的包络，只能做出"嗡嗡"的
+         * 渐强渐弱，做不出齿感；改成等距 22ms 的一串短 transient 才有一格一格
+         * 划过的颗粒感。HE 上限 16 个 event，这里 8 个。
          */
         private val HE_JSON = mapOf(
             HapticSemantic.CLICK to
@@ -91,6 +95,27 @@ internal class MiHapticHaptics private constructor(
                 {"Time":45,"Intensity":0.9,"Frequency":48},
                 {"Time":140,"Intensity":0.5,"Frequency":42},
                 {"Time":180,"Intensity":0,"Frequency":44}]}}}]}
+                """.trimIndent(),
+            HapticSemantic.WHEEL to
+                """
+                {"Metadata":{"Version":1,"Created":"2026-12-02","Description":"bilisail wheel"},
+                "Pattern":[
+                {"Event":{"Type":"transient","RelativeTime":0,
+                "Parameters":{"Intensity":90,"Frequency":62}}},
+                {"Event":{"Type":"transient","RelativeTime":67,
+                "Parameters":{"Intensity":52,"Frequency":50}}},
+                {"Event":{"Type":"transient","RelativeTime":89,
+                "Parameters":{"Intensity":46,"Frequency":52}}},
+                {"Event":{"Type":"transient","RelativeTime":111,
+                "Parameters":{"Intensity":52,"Frequency":50}}},
+                {"Event":{"Type":"transient","RelativeTime":133,
+                "Parameters":{"Intensity":46,"Frequency":52}}},
+                {"Event":{"Type":"transient","RelativeTime":155,
+                "Parameters":{"Intensity":52,"Frequency":50}}},
+                {"Event":{"Type":"transient","RelativeTime":177,
+                "Parameters":{"Intensity":46,"Frequency":52}}},
+                {"Event":{"Type":"transient","RelativeTime":240,
+                "Parameters":{"Intensity":90,"Frequency":62}}}]}
                 """.trimIndent(),
         )
     }

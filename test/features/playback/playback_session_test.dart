@@ -36,6 +36,7 @@ import 'package:bilisail/features/settings/data/sqlite_settings_repository.dart'
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bili_player/bili_player.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/video_card_fake_engine.dart';
@@ -3952,6 +3953,49 @@ void main() {
       expect(engine.currentSnapshot.rate, 2);
     },
   );
+  test('长按画面提速只发一次触感，上滑固定与松手都不再补发', () async {
+    final calls = <String>[];
+    const channel = MethodChannel('bilisail/haptics');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          return {'performedPath': 'miHaptic', 'durationMs': 34};
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    final session = PlaybackSession(
+      engine: _FakeEngine(),
+      repository: _FakeRepository(autoResolve: true),
+      progress: _FakeProgress(),
+      accountScope: () => 'guest',
+    );
+    addTearDown(session.close);
+    await session.open(_detail('1'), _part('1'));
+    final shortcuts = PlaybackShortcutController(
+      session: session,
+      settings: () => const ShortcutSettings.defaults(),
+      active: () => true,
+      fullscreen: () => false,
+      toggleFullscreen: () {},
+      toggleDanmaku: () {},
+      volumeFeedback: (_) {},
+    );
+    addTearDown(shortcuts.dispose);
+
+    shortcuts.prepareTouchHold();
+    shortcuts.beginTouchHold();
+    await _flush();
+    expect(calls, ['longPress']);
+
+    // 上滑固定倍速与松手都属于同一次长按的后续，触感只在提速那一刻给。
+    shortcuts.moveTouchHold(dx: 0, dy: -60);
+    shortcuts.endTouchHold();
+    await _flush();
+    expect(calls, ['longPress']);
+  });
   for (final (openingRate, holdRate) in [(1.5, 2.0), (2.0, 1.0), (3.0, 1.0)]) {
     test('touch hold on a new video opened at ${openingRate}x', () async {
       final manager = _manager();

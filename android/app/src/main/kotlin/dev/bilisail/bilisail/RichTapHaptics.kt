@@ -40,7 +40,12 @@ internal class RichTapHaptics private constructor(
         private const val PREBAKED_CLASS = "com.apprichtap.haptic.base.PrebakedEffectId"
         private const val AMPLITUDE = 255
 
-        /** 兜底 id 取自 PrebakedEffectId 的公开枚举顺序，SDK 改版时仍有常量字段优先。 */
+        /**
+         * 兜底 id 取自 PrebakedEffectId 的公开枚举顺序，SDK 改版时仍有常量字段优先。
+         *
+         * 这里没有滚轮条目：预置效果是"一次性成品"，表达不了"两端清脆、中间绵密"，
+         * 查不到时 play() 直接返回 false，由 MiHaptic 或波形分支接手。
+         */
         private val FALLBACK_PRESETS = mapOf(
             HapticSemantic.CLICK to 10001,
             HapticSemantic.CONFIRM to 10022,

@@ -25,6 +25,9 @@ internal enum class HapticSemantic(
     CLICK(12L, 120),
     CONFIRM(26L, 150),
     LONG_PRESS(34L, 190),
+
+    /** 滚轮：一次手势覆盖整段"清脆-绵密-清脆"，时长按下面波形总和给。 */
+    WHEEL(252L, 150),
 }
 
 /**
@@ -67,6 +70,7 @@ class HapticHandler(context: Context, messenger: BinaryMessenger) {
         "click" -> play(HapticSemantic.CLICK)
         "confirm" -> play(HapticSemantic.CONFIRM)
         "longPress" -> play(HapticSemantic.LONG_PRESS)
+        "wheel" -> play(HapticSemantic.WHEEL)
         "pattern" -> playPattern(call)
         "cancel" -> cancel()
         // 仅调试包暴露设备探测：release 下 BuildConfig.DEBUG 是 false，
@@ -89,6 +93,10 @@ class HapticHandler(context: Context, messenger: BinaryMessenger) {
         if (miHaptic?.play(semantic) == true) {
             log("${semantic.name} via MiHaptic")
             return performed(PATH_MI_HAPTIC, semantic.durationMs)
+        }
+        // 滚轮的"两端清脆、中间绵密"没有等价的预置效果，标准路径只能用波形拼。
+        if (semantic == HapticSemantic.WHEEL) {
+            return playPattern(WHEEL_TIMINGS, WHEEL_AMPLITUDES, NO_REPEAT)
         }
         return playStandard(semantic)
     }
@@ -135,50 +143,125 @@ class HapticHandler(context: Context, messenger: BinaryMessenger) {
         HapticSemantic.CONFIRM -> VibrationEffect.EFFECT_DOUBLE_CLICK
         // 标准预设里没有"长按"，用最重的点击效果近似。
         HapticSemantic.LONG_PRESS -> VibrationEffect.EFFECT_HEAVY_CLICK
+        // 滚轮不走预置分支（标准路径用波形），保留映射只为零件穷尽且语义有明确对应。
+        HapticSemantic.WHEEL -> VibrationEffect.EFFECT_TICK
     }
 
-    private fun playPattern(call: MethodCall): Map<String, Any?> {        skipReason()?.let { return skipped(it) }
-        val device = vibrator ?: return skipped(REASON_NO_VIBRATOR)
-
+    /** 解析通道参数，长度与取值在这里挡住，避免把非法数组交给平台。 */
+    private fun playPattern(call: MethodCall): Map<String, Any?> {
         val timings = call.argument<List<*>>("timings")
             ?.mapNotNull { (it as? Number)?.toLong() }
             ?.toLongArray()
         if (timings == null || timings.isEmpty() || timings.any { it < 0 }) {
             log("pattern ignored: invalid timings")
-            return skipped("invalidTimings")
+            return skipped(REASON_INVALID_TIMINGS)
         }
-
-        val repeat = call.argument<Number>("repeat")?.toInt() ?: -1
-        val safeRepeat = if (repeat == -1 || repeat in timings.indices) repeat else -1
+        if (timings.size % 2 != 0) {
+            // 平台把 timings 解释成"静默段 + 振动段"成对出现，奇数长度没有合法配对。
+            log("pattern ignored: timings must pair off and on segments")
+            return skipped(REASON_INVALID_TIMINGS)
+        }
 
         val rawAmplitudes = call.argument<List<*>>("amplitudes")
         val amplitudes = rawAmplitudes
-            ?.mapNotNull { (it as? Number)?.toInt()?.coerceIn(0, 255) }
+            ?.mapNotNull { (it as? Number)?.toInt() }
             ?.toIntArray()
-            ?.takeIf { timings.size % 2 == 0 && it.size == timings.size / 2 }
+            ?.takeIf { it.size == timings.size / 2 }
         if (rawAmplitudes != null && amplitudes == null) {
-            log("pattern amplitudes dropped: must pair with vibration segments")
-            return skipped("invalidAmplitudes")
+            log("pattern amplitudes dropped: need one value per vibration segment")
+            return skipped(REASON_INVALID_AMPLITUDES)
         }
 
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val shape = if (amplitudes != null && device.hasAmplitudeControl()) {
-                    VibrationEffect.createWaveform(timings, amplitudes, safeRepeat)
-                } else {
-                    VibrationEffect.createWaveform(timings, safeRepeat)
-                }
-                device.vibrate(shape)
-            } else {
+        return playPattern(
+            timings = timings,
+            amplitudes = amplitudes,
+            repeat = call.argument<Number>("repeat")?.toInt() ?: NO_REPEAT,
+        )
+    }
+
+    /**
+     * 按振幅波形 → 纯时序波形 → 一次长振的顺序尝试。
+     *
+     * 振幅波形最能表达颗粒感，但个别 ROM 的振动 HAL 会拒收它或拒收过长的时序；
+     * 退让后至少让用户感知到这次操作，回执里标明退化到了哪一级。
+     */
+    private fun playPattern(
+        timings: LongArray,
+        amplitudes: IntArray?,
+        repeat: Int,
+    ): Map<String, Any?> {
+        skipReason()?.let { return skipped(it) }
+        val device = vibrator ?: return skipped(REASON_NO_VIBRATOR)
+        val totalMs = timings.sum()
+        val safeRepeat = if (repeat == NO_REPEAT || repeat in timings.indices) {
+            repeat
+        } else {
+            NO_REPEAT
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return try {
                 @Suppress("DEPRECATION")
                 device.vibrate(timings, safeRepeat)
+                performed(PATH_WAVEFORM, totalMs)
+            } catch (error: RuntimeException) {
+                log("legacy pattern rejected: ${error.javaClass.simpleName}")
+                skipped(REASON_WAVEFORM_REJECTED)
             }
-            performed(PATH_WAVEFORM, timings.sum())
-        } catch (error: RuntimeException) {
-            // 部分机型对时序长度或重复下标更严格，非法参数在这里丢弃。
-            log("pattern rejected: ${error.javaClass.simpleName}")
-            skipped("waveformRejected")
         }
+
+        val shaped = if (amplitudes != null && device.hasAmplitudeControl()) {
+            expandAmplitudes(amplitudes)
+        } else {
+            null
+        }
+        val attempts = mutableListOf<() -> Unit>()
+        if (shaped != null) {
+            attempts.add {
+                device.vibrate(
+                    VibrationEffect.createWaveform(timings, shaped, safeRepeat),
+                )
+            }
+        }
+        attempts.add { device.vibrate(VibrationEffect.createWaveform(timings, safeRepeat)) }
+        attempts.add {
+            device.vibrate(VibrationEffect.createOneShot(totalMs, FALLBACK_AMPLITUDE))
+        }
+
+        for ((index, attempt) in attempts.withIndex()) {
+            try {
+                attempt()
+                val path = if (index == attempts.lastIndex) PATH_ONE_SHOT else PATH_WAVEFORM
+                val reason = when {
+                    index == attempts.lastIndex -> REASON_SIMPLIFIED
+                    shaped != null && index == 1 -> REASON_AMPLITUDE_DROPPED
+                    else -> null
+                }
+                return performed(path, totalMs, reason)
+            } catch (error: RuntimeException) {
+                log("pattern attempt $index rejected: ${error.javaClass.simpleName}")
+            }
+        }
+        // 三级全部被拒时不再冒电池与马达风险，明确告诉调用方这次没有触感。
+        return skipped(REASON_WAVEFORM_REJECTED)
+    }
+
+    /**
+     * 平台要求振幅数组与 timings 等长，静默段写 0；对外契约只让调用方给每个
+     * 振动段一个值，在这里展开，避免业务侧手写交错数组写错一半的长度。
+     */
+    private fun expandAmplitudes(segments: IntArray): IntArray {
+        val expanded = IntArray(segments.size * 2)
+        for (index in segments.indices) {
+            val value = segments[index]
+            expanded[index * 2] = AMPLITUDE_OFF
+            expanded[index * 2 + 1] = if (value < 0) {
+                AMPLITUDE_SYSTEM
+            } else {
+                value.coerceIn(0, 255)
+            }
+        }
+        return expanded
     }
 
     private fun cancel(): Map<String, Any?> {
@@ -261,10 +344,15 @@ class HapticHandler(context: Context, messenger: BinaryMessenger) {
         true
     }
 
-    private fun performed(path: String, durationMs: Long): Map<String, Any?> = mapOf(
-        "performedPath" to path,
-        "durationMs" to durationMs.toInt(),
-    )
+    private fun performed(
+        path: String,
+        durationMs: Long,
+        reason: String? = null,
+    ): Map<String, Any?> = buildMap {
+        put("performedPath", path)
+        put("durationMs", durationMs.toInt())
+        if (reason != null) put("reason", reason)
+    }
 
     private fun skipped(reason: String): Map<String, Any?> = mapOf(
         "performedPath" to PATH_SKIPPED,
@@ -302,7 +390,33 @@ class HapticHandler(context: Context, messenger: BinaryMessenger) {
         private const val REASON_NO_VIBRATOR = "noVibrator"
         private const val REASON_POWER_SAVE = "powerSaveMode"
         private const val REASON_TOUCH_FEEDBACK_OFF = "touchFeedbackOff"
+        private const val REASON_INVALID_TIMINGS = "invalidTimings"
+        private const val REASON_INVALID_AMPLITUDES = "invalidAmplitudes"
+        private const val REASON_WAVEFORM_REJECTED = "waveformRejected"
+        private const val REASON_AMPLITUDE_DROPPED = "amplitudeDropped"
+        private const val REASON_SIMPLIFIED = "oneShotSimplified"
         private const val STANDARD_FAILED = "standardFailed"
         private const val INTERNAL_ERROR = "internalError"
+
+        private const val NO_REPEAT = -1
+
+        /** 与平台的 DEFAULT_AMPLITUDE 等价：该段强度交给系统决定。 */
+        private const val AMPLITUDE_SYSTEM = -1
+        private const val AMPLITUDE_OFF = 0
+        private const val FALLBACK_AMPLITUDE = 150
+
+        /**
+         * 滚轮波形：两端各一记 12ms 孤立脉冲，中间六粒 8ms 短脉冲（间隔 14ms，
+         * 约 45 齿/秒），两侧各留 55ms 空档。空档是必要的——相邻振动间隔小于
+         * 30ms 时手感会融合成一个事件，清脆的那一下就被绵密段盖掉了。
+         */
+        private val WHEEL_TIMINGS = longArrayOf(
+            0L, 12L, 55L,
+            8L, 14L, 8L, 14L, 8L, 14L, 8L, 14L, 8L, 14L, 8L,
+            55L, 12L,
+        )
+
+        /** 每个振动段一个值，长度是 [WHEEL_TIMINGS] 的一半，由 expandAmplitudes 展开。 */
+        private val WHEEL_AMPLITUDES = intArrayOf(250, 140, 170, 140, 175, 145, 165, 250)
     }
 }
