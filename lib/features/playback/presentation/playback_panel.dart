@@ -15,6 +15,7 @@ import '../../../core/platform/window_service.dart';
 import '../../../core/platform/picture_in_picture_service.dart';
 import '../../../core/platform/window_size_policy.dart';
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../core/presentation/fold_posture.dart';
 import '../../../core/presentation/motion_preferences.dart';
 import '../../../core/presentation/history_back_region.dart';
 import '../../../core/presentation/android_system_ui.dart';
@@ -55,6 +56,7 @@ import 'player_picture_controls.dart';
 import 'audio_playback_view.dart';
 import 'listening_sleep_timer_button.dart';
 import 'playback_timeline_bar.dart';
+import 'tabletop_playback_layout.dart';
 import 'playback_snapshot_builder.dart';
 import 'live_stream_menu.dart';
 import 'live_stream_picker.dart';
@@ -1342,6 +1344,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   late int _sourceGeneration;
   late bool _hasError;
   late PlayerControlsMode _controlsMode;
+  // Refreshed by every build from the fold posture; read by _buildPlayer to
+  // drop the overlay chrome while the split layout owns the controls.
+  bool _tabletop = false;
 
   bool get _dynamicControls => _controlsMode == PlayerControlsMode.dynamic;
   bool get _appActive =>
@@ -1606,6 +1611,12 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
   void _onSurfaceTap() {
     if (!widget.active || _multiplePictureTouches) return;
     _focusNode.requestFocus();
+    // The split layout keeps its controls on the lower panel, so tapping the
+    // picture only toggles playback instead of revealing hidden controls.
+    if (_tabletop && !widget.session.isLive) {
+      unawaited(widget.session.togglePlaying());
+      return;
+    }
     if (_dynamicControls) {
       if (!widget.session.isLive) {
         _showDynamicControls();
@@ -1822,6 +1833,15 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
           ? const SizedBox.expand()
           : const ColoredBox(color: Colors.black);
     }
+    // Posture is read once per build; the inherited notifier rebuilds this
+    // state only when the display actually folds, unfolds or rotates.
+    final posture = FoldPostureDetector.of(context);
+    final hinge = posture.hingeBounds;
+    // Tabletop layout replaces the normal fullscreen chrome while the device
+    // is half-opened. The inline 16:9 player keeps its old box because the
+    // crease coordinates below are expressed relative to the whole view, and
+    // an embedded player does not start at the view origin.
+    _tabletop = widget.fullScreen && posture.isTabletop && hinge != null;
     final view = ListenableBuilder(
       listenable: Listenable.merge([
         widget.controlsVisible,
@@ -1868,7 +1888,10 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
             onNavigate: widget.onNavigate,
             child: view,
           );
-    if (widget.danmakuComposerBuilder == null) return inlineView;
+    final content = _tabletop && hinge != null
+        ? _tabletopLayout(inlineView, hinge)
+        : inlineView;
+    if (widget.danmakuComposerBuilder == null) return content;
     return CommandTargetScope<Object>(
       scope: CommandScope.playback,
       commands: {
@@ -1878,7 +1901,36 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
           return CommandOutcome.completed;
         },
       },
-      child: inlineView,
+      child: content,
+    );
+  }
+
+  /// Builds the two-zone layout: the untouched player fills the upper panel and
+  /// the transport deck owns the lower one.
+  Widget _tabletopLayout(Widget video, Rect hinge) {
+    final viewHeight = MediaQuery.sizeOf(context).height;
+    final safeHeight = viewHeight <= 0 ? 1.0 : viewHeight;
+    final dimensions = widget.session.snapshots.value.videoDimensions;
+    final aspect = dimensions == null || dimensions.height <= 0
+        ? 16 / 9
+        : dimensions.width / dimensions.height;
+    return TabletopPlaybackLayout(
+      creaseTop: (hinge.top / safeHeight).clamp(0.0, 1.0),
+      creaseBottom: (hinge.bottom / safeHeight).clamp(0.0, 1.0),
+      videoAspect: aspect,
+      video: video,
+      deck: TabletopControlDeck(
+        session: widget.session,
+        settings: widget.settings.value,
+        playerBoundsKey: _playerBoundsKey,
+        fullScreen: widget.fullScreen,
+        onToggleDanmaku: widget.onToggleComments,
+        onExitTabletop: () =>
+            FoldPostureDetector.maybeControllerOf(context)?.suppressTabletop(),
+        onExitFullScreen: _toggleFullScreen,
+        onMenuChanged: _onControlsMenuChanged,
+        onFocus: _focusNode.requestFocus,
+      ),
     );
   }
 
@@ -2097,8 +2149,11 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                       ),
                     );
                   }
+                  // The split layout keeps its transport on the lower panel, so
+                  // the overlay chrome stays off the picture in tabletop mode.
                   final controls =
-                      widget.controlsVisible.value || session.error != null;
+                      !_tabletop &&
+                      (widget.controlsVisible.value || session.error != null);
                   return WidthLayoutBuilder(
                     builder: (context, width) {
                       final layout = _controlsLayout(
@@ -2410,96 +2465,99 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
-                            Positioned(
-                              key: const ValueKey('player-control-title-layer'),
-                              left: 0,
-                              right: 0,
-                              top: 0,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _PlaybackViewers(
-                                    request: _appVisible
-                                        ? _viewerRequest(session)
-                                        : null,
-                                    builder: (viewers) => _controlsVisibility(
-                                      visible: controls,
-                                      hoverRegion: 'title',
-                                      retainDynamicPress: true,
-                                      child: _PlayerTopBar(
-                                        navigation: widget.navigation,
-                                        workspaceNavigationOverride:
-                                            workspaceNavigationOverride,
-                                        onOpenDetails: onOpenDetails,
-                                        smallWindow: smallWindow,
-                                        showSleepTimer: !layout.compact,
-                                        onMenuChanged: _onControlsMenuChanged,
-                                        onMore: _openMoreDialog,
-                                        fullScreen: widget.fullScreen,
-                                        onExitFullScreen: _toggleFullScreen,
-                                        onNavigate: widget.onNavigate,
-                                        viewers: smallWindow ? null : viewers,
-                                        session: session,
-                                        onSettings: _openSettings,
+                            if (!_tabletop)
+                              Positioned(
+                                key: const ValueKey(
+                                  'player-control-title-layer',
+                                ),
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _PlaybackViewers(
+                                      request: _appVisible
+                                          ? _viewerRequest(session)
+                                          : null,
+                                      builder: (viewers) => _controlsVisibility(
+                                        visible: controls,
+                                        hoverRegion: 'title',
+                                        retainDynamicPress: true,
+                                        child: _PlayerTopBar(
+                                          navigation: widget.navigation,
+                                          workspaceNavigationOverride:
+                                              workspaceNavigationOverride,
+                                          onOpenDetails: onOpenDetails,
+                                          smallWindow: smallWindow,
+                                          showSleepTimer: !layout.compact,
+                                          onMenuChanged: _onControlsMenuChanged,
+                                          onMore: _openMoreDialog,
+                                          fullScreen: widget.fullScreen,
+                                          onExitFullScreen: _toggleFullScreen,
+                                          onNavigate: widget.onNavigate,
+                                          viewers: smallWindow ? null : viewers,
+                                          session: session,
+                                          onSettings: _openSettings,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (session.error case final String error)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 4,
-                                      ),
-                                      color: Colors.black87,
-                                      child: Row(
-                                        children: [
-                                          const Icon(
-                                            Icons.error_outline,
-                                            color: Colors.white70,
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              error,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
+                                    if (session.error case final String error)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 4,
+                                        ),
+                                        color: Colors.black87,
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.error_outline,
+                                              color: Colors.white70,
+                                              size: 20,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                error,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                            PopupMenuButton<String>(
+                                              tooltip: '播放错误选项',
+                                              icon: const Icon(
+                                                Icons.more_vert,
                                                 color: Colors.white,
                                               ),
-                                            ),
-                                          ),
-                                          PopupMenuButton<String>(
-                                            tooltip: '播放错误选项',
-                                            icon: const Icon(
-                                              Icons.more_vert,
-                                              color: Colors.white,
-                                            ),
-                                            onSelected: (action) {
-                                              if (action == 'reload') {
-                                                unawaited(session.retry());
-                                              } else {
-                                                widget.onFullScreen();
-                                              }
-                                            },
-                                            itemBuilder: (_) => [
-                                              const PopupMenuItem(
-                                                value: 'reload',
-                                                child: Text('重新加载'),
-                                              ),
-                                              if (widget.fullScreen)
+                                              onSelected: (action) {
+                                                if (action == 'reload') {
+                                                  unawaited(session.retry());
+                                                } else {
+                                                  widget.onFullScreen();
+                                                }
+                                              },
+                                              itemBuilder: (_) => [
                                                 const PopupMenuItem(
-                                                  value: 'exitFullScreen',
-                                                  child: Text('退出全屏'),
+                                                  value: 'reload',
+                                                  child: Text('重新加载'),
                                                 ),
-                                            ],
-                                          ),
-                                        ],
+                                                if (widget.fullScreen)
+                                                  const PopupMenuItem(
+                                                    value: 'exitFullScreen',
+                                                    child: Text('退出全屏'),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
                             if (session.error == null)
                               PlayerLoadingIndicator(
                                 deferPreparation: featured != null,
@@ -2723,7 +2781,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                         ),
                                       ),
                                     ),
-                                  if (widget.active)
+                                  // The deck owns transport in tabletop mode, so
+                                  // the overlay bar is not built at all there.
+                                  if (widget.active && !_tabletop)
                                     LayoutId(
                                       key: const ValueKey(
                                         'player-control-bar-layer',

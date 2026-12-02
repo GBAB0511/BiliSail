@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 
 import '../core/input/shortcut_dispatcher.dart';
+import '../core/presentation/fold_posture.dart';
 import '../shared/ui/app_dialog.dart';
 import '../shared/ui/responsive_layout_scope.dart';
 import '../core/platform/desktop_window_chrome.dart';
@@ -607,9 +608,11 @@ class _BiliAppState extends ConsumerState<BiliApp> {
         routerConfig: _router,
       ),
     );
+    // Inside InterfaceScale so the posture sees the same scaled logical
+    // coordinates (including displayFeatures) the pages lay out in.
     return InterfaceScale(
       automaticFactor: widget.automaticInterfaceScale,
-      child: app,
+      child: FoldPostureDetector(child: app),
     );
   }
 }
