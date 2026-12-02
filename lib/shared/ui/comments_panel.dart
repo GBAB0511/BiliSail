@@ -488,54 +488,53 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
       final theme = Theme.of(context);
       final styles = CommentTextStyles(theme);
       final root = state.openRoot;
-      Widget sortButton(CommentSort sort, String label) => TextButton(
-        onPressed: state.busy ? null : () => controller.load(sort: sort),
-        child: Text(
-          label,
-          style: styles.sort.copyWith(
-            color: state.sort == sort
-                ? styles.sort.color
-                : styles.metadata.color,
-          ),
-        ),
+      final sortButtonStyle = TextButton.styleFrom(
+        minimumSize: const Size(0, 28),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       );
+      final isHot = state.sort == CommentSort.hot;
+      final sortLabel = isHot ? '最热' : '最新';
+      final nextSort = isHot ? CommentSort.latest : CommentSort.hot;
 
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (root == null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 8, 2),
+              padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
               child: OverflowBar(
                 alignment: MainAxisAlignment.spaceBetween,
                 overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: sortButton(CommentSort.hot, '最热')),
-                      Text('|', style: theme.textTheme.bodySmall),
-                      Flexible(child: sortButton(CommentSort.latest, '最新')),
-                    ],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (state.totalCount != null)
-                        Flexible(
-                          child: Text(
-                            '${state.totalCount} 条',
-                            style: styles.metadata,
+                  if (state.totalCount != null)
+                    Text(
+                      '${state.totalCount} 条',
+                      style: styles.metadata,
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  Tooltip(
+                    message: '切换评论排序',
+                    child: TextButton(
+                      style: sortButtonStyle,
+                      onPressed: state.busy
+                          ? null
+                          : () => controller.load(sort: nextSort),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.menu,
+                            size: 16,
+                            color: styles.sort.color,
                           ),
-                        ),
-                      IconButton(
-                        tooltip: '刷新评论',
-                        onPressed: state.busy
-                            ? null
-                            : () => controller.load(refresh: true),
-                        icon: const Icon(Icons.refresh, size: 18),
+                          const SizedBox(width: 4),
+                          Text(sortLabel, style: styles.sort),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),

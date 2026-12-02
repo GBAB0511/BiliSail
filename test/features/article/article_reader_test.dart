@@ -636,9 +636,8 @@ void main() {
         expect(find.text('专栏 70% · 评论 30%'), findsOneWidget);
         await drag.up();
         expect(find.text('最热'), findsOneWidget);
-        final latest = tester.getCenter(find.text('最新'));
-        final refresh = tester.getCenter(findMaterialTooltip('刷新评论'));
-        expect(latest.dy, closeTo(refresh.dy, 2));
+        expect(findMaterialTooltip('切换评论排序'), findsOneWidget);
+        expect(findMaterialTooltip('刷新评论'), findsNothing);
 
         await tester.binding.setSurfaceSize(const Size(390, 750));
         await tester.pumpAndSettle();

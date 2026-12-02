@@ -740,11 +740,38 @@ void main() {
       isEmpty,
     );
     repo.items = state().items;
-    await tester.tap(findMaterialTooltip('刷新评论'));
+    await controller.load(refresh: true);
     await tester.pumpAndSettle();
     expect(find.text('尚未公开的评论'), findsOneWidget);
     expect(find.text('暂未公开'), findsOneWidget);
     expect(repo.writes, 1);
+  });
+  testWidgets('sort toggle switches between hot and latest', (tester) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: VideoCommentsPanel(detail: _detail)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('最热'), findsOneWidget);
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(findMaterialTooltip('刷新评论'), findsNothing);
+    final toggle = findMaterialTooltip('切换评论排序');
+    expect(
+      tester.getCenter(find.text('4 条')).dx,
+      lessThan(tester.getCenter(toggle).dx),
+    );
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(repo.sort, CommentSort.latest);
+    expect(find.text('最新'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(repo.sort, CommentSort.hot);
+    expect(find.text('最热'), findsOneWidget);
   });
   test(
     'busy prevents duplicate likes; confirmed success updates count',
