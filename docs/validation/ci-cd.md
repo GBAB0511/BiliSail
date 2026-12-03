@@ -397,7 +397,7 @@ Release 草稿及全部附件上传成功后，使用 GitHub 官方 [actions/git
 | `ANDROID_KEY_ALIAS` | 签名私钥别名 |
 | `ANDROID_KEY_PASSWORD` | 签名私钥密码 |
 
-Actions Variable `ANDROID_SIGNING_CERTIFICATE_SHA256` 保存该证书的 64 位十六进制 SHA-256。工作流仅在 Android 的非 PR 打包步骤注入私钥 Secrets；Release 显式将同一组 Secrets 传给复用 CI。缺失、配置不完整、文件无效、密码错误或证书指纹不符均失败，不自动生成密钥或降级为 debug 签名。
+Actions Variable `ANDROID_SIGNING_CERTIFICATE_SHA256` 保存该证书的 64 位十六进制 SHA-256。工作流仅在 Android 的非 PR 打包步骤注入私钥 Secrets；Release 显式将同一组 Secrets 传给复用 CI。缺失、配置不完整、文件无效、密码错误或证书指纹不符均失败，不自动生成密钥或降级为 debug 签名。当前生效指纹见下方 2026-12-03 的个人通用密钥记录；CI 变量须与之同步，未同步前 CI 仍使用旧签名身份。仓库为 fork（`GBAB0511/BiliSail`）时，GitHub 不会从上游继承 Actions Secrets/Variables，必须在 fork 的仓库设置中另行配置，详见本节末尾。
 
 [Android 签名辅助脚本](../../tool/android-signing.ps1) 将 keystore 还原到独立临时目录，Linux 目录权限为 `700`；密码仅经进程环境传给 Gradle，不生成含密码的 `key.properties`。打包成功后使用 Android SDK 的 `apksigner verify --verbose --print-certs-pem` 验证 APK，从标准 PEM 证书的 DER 内容计算 SHA-256，要求唯一签名证书且指纹与仓库变量一致；metadata 标记 `signing=configured-keystore` 并保存实际 `androidSigningCertificateSha256`。成功或失败均清理临时 keystore。
 
@@ -409,7 +409,15 @@ PR 不接收长期签名 Secrets，仅通过 `-AndroidPreviewSigning` 显式启�
 
 [签名边界检查](../../tool/test-android-signing.ps1) 已加入 `tool/check.ps1`，覆盖缺失配置、错误 Base64、预览密钥隔离、临时文件清理、调用方 keystore 保留和错误 APK 证书拒绝。实机安装与覆盖升级仍需单独验收。
 
-2026-10-07 本机验证：已配置上述四个 Secrets 与证书指纹变量，生成 RSA 3072 位固定签名密钥，证书有效期至 2056-09-29；keystore 和 DPAPI 加密的密码备份保存在仓库外，仅当前 Windows 用户与 SYSTEM 可访问。证书 SHA-256 为 `be3770071a0e9c71a701405a685dd455cd1baa134abd2eac2d97b9926349996e`。
+2026-10-07 本机验证：已配置上述四个 Secrets 与证书指纹变量，生成 RSA 3072 位固定签名密钥，证书有效期至 2056-09-29；keystore 和 DPAPI 加密的密码备份保存在仓库外，仅当前 Windows 用户与 SYSTEM 可访问。证书 SHA-256 为 `be3770071a0e9c71a701405a685dd455cd1baa134abd2eac2d97b9926349996e`。该密钥的仓库外备份在当前 macOS 开发机上不可用，已无法用于本机正式构建。
+
+2026-12-03 首次切换正式签名身份：当天先生成过 app 专用密钥（证书 SHA-256 `373b0cce70bb81c8f7bce6430cf132e1bd3e0ea6a9b3186e54e97db56d8a5709`，`~/.bilisail-signing/bilisail-release.jks`），随后按用户要求改为**个人通用密钥**作为最终生效身份，BiliSail 与其他自维护 app 共用同一签名身份。个人通用密钥为 RSA 3072，证书有效期至 2057-01-14，证书 SHA-256 为 `9be7fbda3328305454bfc167e000c517b149b0c551f4096ee270abbb8efd5bce`。macOS 本机 keystore 位于仓库外 `~/.android-signing/personal-release.jks`（目录 700、文件 600），别名 `personal`，主体 `CN=Personal Release Key`；口令通过 macOS 钥匙串条目 `personal-android-signing` 读取，不写入源码、日志或普通配置文件。app 专用密钥与更早的 `~/mykey.jks` 均未参与当前正式构建，保留仅作历史。
+
+- 签名身份变更的直接后果：已安装旧指纹 `be377007…4996e` 或中间指纹 `373b0cce…5709` 包的设备无法覆盖安装个人通用密钥签名的包，首次切换须卸载重装，应用私有数据会丢失。该事实由用户明确接受后执行。
+- 远端 Actions Secrets/Variable 尚未同步：四项签名 Secrets 与 `ANDROID_SIGNING_CERTIFICATE_SHA256` 仍是旧值。推送前须把个人通用 keystore 的 Base64、口令、别名 `personal` 和新指纹写入本 fork 仓库配置；否则 CI Release 仍产出旧签名包，与本机构建的新包签名不一致且互相不能覆盖升级。本轮未改动远端配置。
+- fork 同步步骤：在本仓库 GitHub 页面进入 Settings → Secrets and variables → Actions，于 Secrets 页新建 `ANDROID_KEYSTORE_BASE64`（keystore 文件的 base64 单行文本）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS=personal`、`ANDROID_KEY_PASSWORD`；于 Variables 页新建 `ANDROID_SIGNING_CERTIFICATE_SHA256=9be7fbda3328305454bfc167e000c517b149b0c551f4096ee270abbb8efd5bce`。GitHub fork 不继承上游 Secrets/Variables，CI 与 Release 工作流读取的是本仓库的值。
+
+2026-12-03 macOS 本机正式构建（Flutter 3.50.1 / local.properties SDK，与 `.flutter-version` 固定的 main 提交不一致，属当前本机实际工具链）：先以固定 NDK 28.2.13676358 构建 android-arm64 的 bili_mux，再用个人通用 keystore 构建 `flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define=BILISAIL_RELEASE_VERSION=1.3.2+3`。产物 `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`（73 MB，SHA-256 `98ba6592fa4fe2f9616954b829b448e330adb906acd04098685ae665238509b9`）：`apksigner verify` 通过 v2 签名、单一签名证书且 SHA-256 为 `9be7fbda3328305454bfc167e000c517b149b0c551f4096ee270abbb8efd5bce`，RSA 3072；aapt2 显示包名 `dev.bilisail.bilisail`、名称 `BiliSail`、versionCode `13203`、versionName `1.3.2`，Manifest 无 `android:debuggable`，APK 仅含 `arm64-v8a`。构建时的三条 Gradle/AGP/Kotlin 版本即将弃用警告不影响本次产物。**本轮未安装到设备，未做覆盖升级或启动实测**；旧签名包设备须卸载重装后才能安装新包，卸载会丢失私有数据。
 
 - `tool/check.ps1 -EnforceLockfile` 的格式、分析、1333 个应用／包测试和 20 个签名边界检查通过，四份锁文件未变。
 - actionlint 1.7.12、PowerShell 解析、144 条相对文档链接及差异检查通过。
