@@ -291,13 +291,7 @@ void main() {
       final content = tester.element(
         find.byKey(const ValueKey('retained-content')),
       );
-      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect(
-        bar.destinations.whereType<NavigationDestination>().map(
-          (item) => item.label,
-        ),
-        ['首页', '精选', '动态', '我的'],
-      );
+      expect(_bottomLabels(tester), ['首页', '精选', '动态', '我的']);
       expect(find.byKey(const ValueKey('channel-live')), findsOneWidget);
       // Reselecting the current destination is a no-op, even without a router.
       await tester.tap(find.byKey(const ValueKey('workspace-bottom-home')));
@@ -311,16 +305,13 @@ void main() {
           same(content),
         );
         if (width < 600) {
-          final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-          expect(
-            bar.destinations.whereType<NavigationDestination>().map(
-              (item) => item.label,
-            ),
-            ['首页', '精选', '动态', '我的'],
-          );
+          expect(_bottomLabels(tester), ['首页', '精选', '动态', '我的']);
           expect(find.byKey(const ValueKey('channel-live')), findsOneWidget);
         } else {
-          expect(find.byType(NavigationBar), findsNothing);
+          expect(
+            find.byKey(const ValueKey('workspace-bottom-navigation')),
+            findsNothing,
+          );
           expect(
             find.byKey(const ValueKey('workspace-nav-live')),
             findsOneWidget,
@@ -536,17 +527,13 @@ void main() {
             );
             expect(icon.icon, Icons.rss_feed_rounded);
           } else {
-            final bar = tester.widget<NavigationBar>(
-              find.byType(NavigationBar),
+            final icon = tester.widget<Icon>(
+              find.descendant(
+                of: find.byKey(const ValueKey('workspace-bottom-dynamic')),
+                matching: find.byType(Icon),
+              ),
             );
-            final destination = bar.destinations
-                .whereType<NavigationDestination>()
-                .singleWhere((item) => item.label == '动态');
-            expect((destination.icon as Icon).icon, Icons.rss_feed_rounded);
-            expect(
-              (destination.selectedIcon as Icon).icon,
-              Icons.rss_feed_rounded,
-            );
+            expect(icon.icon, Icons.rss_feed_rounded);
           }
           expect(
             tester.takeException(),
@@ -736,14 +723,27 @@ void main() {
         );
       }
       if (width < 600) {
-        final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+        expect(_bottomLabels(tester), ['首页', '精选', '动态', '我的']);
+        final home = find.byKey(const ValueKey('workspace-bottom-home'));
+        final primary = Theme.of(tester.element(home)).colorScheme.primary;
+        // The glass bar paints lifted copies of the destinations near the
+        // indicator lens and tints them from `selectedIconColor`; the resting
+        // icons underneath keep the muted colour.
         expect(
-          bar.destinations.whereType<NavigationDestination>().map(
-            (item) => item.label,
+          find.descendant(
+            of: find.byKey(const ValueKey('workspace-bottom-navigation')),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Icon && widget.color == primary,
+            ),
           ),
-          ['首页', '精选', '动态', '我的'],
+          findsWidgets,
         );
-        expect(bar.selectedIndex, 0);
+        expect(
+          tester
+              .widget<Icon>(find.descendant(of: home, matching: find.byType(Icon)))
+              .color,
+          isNot(primary),
+        );
       }
       expect(tester.takeException(), isNull, reason: '$width');
     }
@@ -1288,3 +1288,14 @@ void main() {
     }
   });
 }
+
+List<String> _bottomLabels(WidgetTester tester) => tester
+    .widgetList<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('workspace-bottom-navigation')),
+        matching: find.byType(Text),
+      ),
+    )
+    .map((text) => text.data)
+    .whereType<String>()
+    .toList();

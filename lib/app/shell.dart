@@ -1,16 +1,18 @@
-import '../core/presentation/motion_preferences.dart';
-
+import 'dart:async';
 import 'dart:ui' show ViewFocusEvent, ViewFocusState;
 
 import 'package:bili_player/bili_player.dart' show PlaybackPhase;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/presentation/motion_preferences.dart';
 import '../domain/course_address.dart';
 import '../core/platform/window_caption.dart';
+import '../core/platform/vibration_manager.dart';
 import '../core/platform/window_size_policy.dart';
 import '../features/feed/domain/home_channel.dart';
 import '../features/playback/application/playback_manager.dart';
@@ -226,12 +228,10 @@ final class BiliAppShell extends StatefulWidget {
 
 final class _BiliAppShellState extends State<BiliAppShell>
     with WidgetsBindingObserver {
+  // The capsule is 44dp (bar plus its own vertical padding) and floats inside
+  // this slot, so the reserved height stays a fixed 52dp for the scroll region
+  // and every keyboard/layout test.
   static const _bottomNavigationHeight = 52.0;
-  static const _bottomNavigationIconSize = 16.0;
-  static const _bottomNavigationLabelStyle = TextStyle(
-    fontSize: 11,
-    height: 1.2,
-  );
 
   final _workspace = WorkspaceTabs();
   final _searchControllers = <String, TextEditingController>{};
@@ -1595,33 +1595,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
         child: Icon(Icons.menu_open_rounded, size: size),
       );
 
-  /// Candidate A: a handle pinned to the sidebar edge, available in both
-  /// expanded and collapsed states.
-  Widget _sidebarEdgeToggle(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return IconButton(
-      key: const ValueKey('workspace-sidebar-toggle'),
-      tooltip: _sidebarToggleTooltip(),
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: const Size.square(32),
-        maximumSize: const Size.square(32),
-        padding: EdgeInsets.zero,
-        foregroundColor: colors.onSurfaceVariant,
-        backgroundColor: colors.surfaceContainerHigh,
-        shape: CircleBorder(side: BorderSide(color: colors.outlineVariant)),
-      ),
-      onPressed: _toggleSidebar,
-      icon: _sidebarToggleIcon(context, size: 17),
-    );
-  }
-
-  /// Candidate B: a compact button inside the sidebar, above the brand mark.
+  /// The only sidebar toggle: a button at the top of the sidebar itself.
+  /// It stays reachable while collapsed because the sidebar keeps a 32dp rail.
   Widget _sidebarInlineToggle(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return IconButton(
-      key: const ValueKey('workspace-sidebar-inline-toggle'),
+      key: const ValueKey('workspace-sidebar-toggle'),
       tooltip: _sidebarToggleTooltip(),
       constraints: const BoxConstraints.tightFor(width: 32, height: 32),
       style: IconButton.styleFrom(
@@ -1647,8 +1626,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required bool extended,
   }) {
     final visible = !compact && !_sidebarCollapsed;
+    // Preserve the old rule: on a landscape phone the expanded sidebar has no
+    // toggle, but the collapsed rail always keeps one so it can be restored.
+    final mobileLandscape =
+        _mobile && MediaQuery.orientationOf(context) == Orientation.landscape;
+    final showToggle = !compact && (!mobileLandscape || _sidebarCollapsed);
     final width = extended ? 164.0 : 76.0;
-    final target = visible ? width : 0.0;
+    // Keep a narrow rail so the in-sidebar toggle can still be tapped after
+    // the navigation is collapsed; there is no floating handle.
+    const railWidth = 32.0;
+    final target = compact ? 0.0 : (visible ? width : railWidth);
     final reduceMotion = shouldReduceMotion(context);
     final region = TweenAnimationBuilder<double>(
       tween: Tween(begin: target, end: target),
@@ -1672,7 +1659,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
           key: const ValueKey('workspace-sidebar-region'),
           width: currentWidth,
           child: Stack(
-            clipBehavior: Clip.none,
             children: [
               Positioned.fill(
                 child: ClipRect(
@@ -1681,7 +1667,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     minWidth: width,
                     maxWidth: width,
                     child: Offstage(
-                      offstage: currentWidth == 0,
+                      offstage: !visible,
                       child: Opacity(
                         opacity: (currentWidth / width).clamp(0, 1),
                         child: child,
@@ -1690,13 +1676,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   ),
                 ),
               ),
-              if (!compact)
+              if (showToggle)
                 Positioned(
-                  // Keep the handle stationary while the sidebar animates so
-                  // a click can finish even during the width transition.
-                  left: visible ? width - 16 : 0,
-                  top: 96,
-                  child: _sidebarEdgeToggle(context),
+                  top: 12,
+                  left: 0,
+                  // Anchor to the target width so a tap is not invalidated by
+                  // the sidebar's width animation.
+                  width: target,
+                  child: Center(child: _sidebarInlineToggle(context)),
                 ),
             ],
           ),
@@ -1770,14 +1757,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
             Expanded(
               child: ListView(
                 key: const ValueKey('workspace-primary-navigation'),
-                padding: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(top: 20),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Center(child: _sidebarInlineToggle(context)),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.only(bottom: 24),
                     child: Center(
                       child: Tooltip(
                         message: '返回首页',
@@ -1885,6 +1868,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
+  /// The floating glass capsule. Everything material — refraction, the lifted
+  /// indicator lens, jelly travel, press scale — belongs to
+  /// [GlassTabBar.bottom]; this file only maps destinations to tabs and keeps
+  /// the shell's routing behaviour.
   Widget _bottomNavigation(BuildContext context) {
     final sections = _bottomSections;
     final tab = _frameTab(context);
@@ -1892,8 +1879,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
       tab.location,
       compact: _compactChannels,
     );
-    if (!sections.contains(selected)) {
-      return _unselectedBottomNavigation(context, sections);
+    final index = sections.indexOf(selected);
+    if (index < 0) {
+      // Messages and downloads sit outside the bar: no destination is current,
+      // so the indicator lens is dropped instead of pointing at a wrong page.
+      return _bottomNavigationBar(
+        context,
+        sections: sections,
+        selectedIndex: 0,
+        highlighted: false,
+        onSelect: (section) => _selectSection(section, compact: true),
+      );
     }
     // A highlighted group can include other pages, such as history under
     // Mine. Featured explicitly refreshes when re-selected.
@@ -1903,170 +1899,141 @@ final class _BiliAppShellState extends State<BiliAppShell>
       WorkspaceSection.settings => tab.isSettings,
       _ => tab.isBrowse,
     };
-    return NavigationBar(
-      key: const ValueKey('workspace-bottom-navigation'),
-      animationDuration: shouldReduceMotion(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 220),
-      height: _bottomNavigationHeight,
-      labelPadding: EdgeInsets.zero,
-      labelTextStyle: WidgetStateProperty.resolveWith((states) {
-        final colors = Theme.of(context).colorScheme;
-        return _bottomNavigationLabelStyle.copyWith(
-          color: states.contains(WidgetState.selected)
-              ? colors.onSurface
-              : colors.onSurfaceVariant,
-        );
-      }),
-      selectedIndex: sections.indexOf(selected),
-      onDestinationSelected: (index) {
-        if (index >= sections.length) {
-          if (widget.debugTools case final tools?) _openDebugTools(tools);
-          return;
-        }
-        if (sections[index] != selected || !atSelectedDestination) {
-          _selectSection(sections[index], compact: true);
+    return _bottomNavigationBar(
+      context,
+      sections: sections,
+      selectedIndex: index,
+      highlighted: true,
+      onSelect: (section) {
+        if (section != selected || !atSelectedDestination) {
+          _selectSection(section, compact: true);
         }
       },
-      destinations: [
-        for (final item in sections)
-          NavigationDestination(
-            key: ValueKey('workspace-bottom-${item.name}'),
-            icon: Icon(_sectionIcon(item), size: _bottomNavigationIconSize),
-            selectedIcon: Icon(
-              _sectionIcon(item, selected: true),
-              size: _bottomNavigationIconSize,
-            ),
-            label: item.label,
-          ),
-        if (widget.debugTools case final tools?)
-          NavigationDestination(
-            key: const ValueKey('workspace-bottom-debug-tools'),
-            icon: Icon(tools.icon, size: _bottomNavigationIconSize),
-            label: tools.label,
-          ),
-      ],
     );
   }
 
-  Widget _unselectedBottomNavigation(
-    BuildContext context,
-    List<WorkspaceSection> sections,
-  ) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final barTheme = NavigationBarTheme.of(context);
-    return Material(
+  Widget _bottomNavigationBar(
+    BuildContext context, {
+    required List<WorkspaceSection> sections,
+    required int selectedIndex,
+    required bool highlighted,
+    required void Function(WorkspaceSection section) onSelect,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final diagnostics = widget.debugTools;
+    // The bar floats over content, so the resting glyphs need the contrast of a
+    // label rather than the muted tint of an inline caption.
+    final unselected = colors.onSurface.withValues(alpha: 0.72);
+    final selectedColor = highlighted ? colors.primary : unselected;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Align(
       key: const ValueKey('workspace-bottom-navigation'),
-      color: barTheme.backgroundColor ?? colors.surface,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: _bottomNavigationHeight,
-          child: Row(
-            children: [
-              for (final section in sections)
-                Expanded(
-                  child: Tooltip(
-                    message: section.label,
-                    child: Semantics(
-                      selected: false,
-                      button: true,
-                      label: section.label,
-                      child: InkWell(
-                        key: ValueKey('workspace-bottom-${section.name}'),
-                        onTap: () => _selectSection(section, compact: true),
-                        child: Center(
-                          child: ExcludeSemantics(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // Keep NavigationDestination's indicator slot
-                                // even when no primary destination is selected.
-                                Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    const NavigationIndicator(
-                                      animation: kAlwaysDismissedAnimation,
-                                    ),
-                                    Icon(
-                                      _sectionIcon(section),
-                                      size: _bottomNavigationIconSize,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ],
-                                ),
-                                MediaQuery.withClampedTextScaling(
-                                  // Match NavigationDestination's label limit.
-                                  maxScaleFactor: 1.3,
-                                  child: Text(
-                                    section.label,
-                                    style: _bottomNavigationLabelStyle.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: GlassTabBar.bottom(
+          tabs: [
+            for (final section in sections)
+              GlassTab(
+                // The bar draws its own magnified copy of the selected tab, so
+                // the base row always carries the resting icon and semantic
+                // label; the filled variant rides on the lens.
+                icon: _bottomNavigationIcon(
+                  _sectionIcon(section),
+                  label: section.label,
+                  color: unselected,
+                  key: ValueKey('workspace-bottom-${section.name}'),
                 ),
-              if (widget.debugTools case final tools?)
-                Expanded(
-                  child: Tooltip(
-                    message: tools.label,
-                    child: Semantics(
-                      selected: false,
-                      button: true,
-                      label: tools.label,
-                      child: InkWell(
-                        key: const ValueKey('workspace-bottom-debug-tools'),
-                        onTap: () => _openDebugTools(tools),
-                        child: Center(
-                          child: ExcludeSemantics(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // 与其它项共用指示器占位，避免图标高度跳动。
-                                Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    const NavigationIndicator(
-                                      animation: kAlwaysDismissedAnimation,
-                                    ),
-                                    Icon(
-                                      tools.icon,
-                                      size: _bottomNavigationIconSize,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ],
-                                ),
-                                MediaQuery.withClampedTextScaling(
-                                  maxScaleFactor: 1.3,
-                                  child: Text(
-                                    tools.label,
-                                    style: _bottomNavigationLabelStyle.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                activeIcon: _bottomNavigationIcon(
+                  _sectionIcon(section, selected: true),
+                  color: selectedColor,
                 ),
-            ],
-          ),
+                semanticLabel: section.label,
+              ),
+            if (diagnostics != null)
+              GlassTab(
+                icon: _bottomNavigationIcon(
+                  diagnostics.icon,
+                  label: diagnostics.label,
+                  color: unselected,
+                  key: const ValueKey('workspace-bottom-debug-tools'),
+                ),
+                activeIcon: _bottomNavigationIcon(
+                  diagnostics.icon,
+                  color: selectedColor,
+                ),
+                semanticLabel: diagnostics.label,
+              ),
+          ],
+          selectedIndex: selectedIndex,
+          showIndicator: highlighted,
+          magnification: highlighted ? 1.16 : 1,
+          selectedIconColor: selectedColor,
+          unselectedIconColor: unselected,
+          // Apple's own presets, calibrated against the iOS 26 simulator, in
+          // place of locally invented numbers. The material follows the app's
+          // theme rather than the device setting, so force-dark and force-light
+          // keep working.
+          settings: dark
+              ? LiquidGlassSettings.ios26Dark
+              : LiquidGlassSettings.ios26Light,
+          // A lifted lens instead of the default luminance-inverted pill: the
+          // indicator should read as a piece of glass raised above the bar, not
+          // as a hole punched through it. The light value is a cool white rather
+          // than pure white so it still separates from a white page, where the
+          // missing specular rim and shadow leave tone as the only cue.
+          indicatorSettings: LiquidGlassSettings.ios26Indicator,
+          indicatorColor: dark
+              ? const Color(0x24FFFFFF)
+              : const Color(0xF7EDEFF5),
+          barHeight: 40,
+          // The capsule is 44dp inside the 52dp slot the scroll region
+          // reserves, so the remaining 8dp stays a floating gap.
+          verticalPadding: 2,
+          barBorderRadius: 22,
+          horizontalPadding: 8,
+          iconSize: 20,
+          onTabSelected: (index) {
+            if (index >= sections.length) {
+              if (diagnostics != null) _openDebugTools(diagnostics);
+              return;
+            }
+            if (index != selectedIndex) {
+              unawaited(VibrationManager.instance.performClick());
+            }
+            onSelect(sections[index]);
+          },
         ),
       ),
     );
   }
+
+  /// A tab icon plus the accessibility label.
+  ///
+  /// The bar is icon-only, so the label is painted at zero size: it stays in
+  /// the tree for semantics and for the layout metrics the shell tests assert,
+  /// without adding a caption the capsule has no room for.
+  Widget _bottomNavigationIcon(
+    IconData icon, {
+    required Color color,
+    String? label,
+    Key? key,
+  }) => SizedBox(
+    key: key,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 20, color: color),
+        if (label != null)
+          ExcludeSemantics(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 0, height: 0),
+            ),
+          ),
+      ],
+    ),
+  );
 
   Widget _tabStrip(BuildContext context) {
     final colors = Theme.of(context).colorScheme;

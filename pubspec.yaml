@@ -47,6 +47,7 @@ dependencies:
     path: packages/bili_mux
   webview_all: 1.5.0
   image_picker: 1.2.4
+  liquid_glass_widgets: ^1.25.0
 
 # Resolve the player and texture plugin from the same Native Assets revision.
 dependency_overrides:

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -20,6 +21,20 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln('BILISAIL_RELEASE_STAGE:dart-entry');
   }
   BiliWidgetsBinding.ensureInitialized();
+  // Pre-warms the glass fragment shaders so the first frame has no white
+  // flash. A failed pre-warm only degrades the material, so startup continues.
+  try {
+    await LiquidGlassWidgets.initialize();
+  } catch (error, stack) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'bilisail',
+        context: ErrorDescription('while warming up glass shaders'),
+      ),
+    );
+  }
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
@@ -94,11 +109,18 @@ Future<void> main(List<String> arguments) async {
   }
 
   void present(Widget app) {
+    // Bridging Material's ThemeMode keeps the glass following the app's
+    // light/dark choice rather than the device setting.
+    final glassApp = LiquidGlassWidgets.wrap(
+      child: app,
+      brightnessResolver: Theme.maybeBrightnessOf,
+      adaptiveQuality: true,
+    );
     final window = applicationWindow;
     if (window == null) {
-      runApp(app);
+      runApp(glassApp);
     } else {
-      window.present(app);
+      window.present(glassApp);
     }
   }
 
