@@ -110,14 +110,17 @@ void main() {
               );
             }
             if (width >= 600) {
-              for (final key in [
-                'workspace-sidebar-toggle',
-                'workspace-return-to-playback',
-              ]) {
-                final button = find.byKey(ValueKey(key));
-                expect(tester.getSize(button), const Size(46, 44));
-                expect(tester.getCenter(button).dy, tester.getCenter(main).dy);
-              }
+              // Sidebar controls now live on the sidebar, not in window chrome.
+              expect(
+                find.byKey(const ValueKey('workspace-return-to-playback')),
+                findsNothing,
+              );
+              expect(
+                tester.getSize(
+                  find.byKey(const ValueKey('workspace-sidebar-toggle')),
+                ),
+                const Size(32, 32),
+              );
             }
             expect(
               tester.takeException(),

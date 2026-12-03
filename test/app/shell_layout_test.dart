@@ -1076,9 +1076,8 @@ void main() {
           child: MaterialApp(
             home: BiliAppShell(
               location: '/',
-              pageBuilder: (context, tab) => const SizedBox.expand(
-                key: ValueKey('workspace-page'),
-              ),
+              pageBuilder: (context, tab) =>
+                  const SizedBox.expand(key: ValueKey('workspace-page')),
               child: const SizedBox.shrink(),
             ),
           ),
@@ -1242,13 +1241,8 @@ void main() {
             width < 600 ? findsOneWidget : findsNothing,
           );
           final tabs = find.byKey(const ValueKey('workspace-tabs-toolbar'));
-          final sidebarToolbar = find.byKey(
-            const ValueKey('workspace-sidebar-toolbar'),
-          );
           final headerBottom = tabs.evaluate().isNotEmpty
               ? tester.getBottomLeft(tabs).dy
-              : sidebarToolbar.evaluate().isNotEmpty
-              ? tester.getBottomLeft(sidebarToolbar).dy
               : 0;
           final pageBack = find.byKey(
             const ValueKey('workspace-page-back-header'),

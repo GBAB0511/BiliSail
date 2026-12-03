@@ -321,7 +321,7 @@ void main() {
   for (final mode in WorkspaceNavigationMode.values) {
     for (final caption in [false, true]) {
       _workspaceTestWidgets(
-        'wide return to playback retains the page in $mode, caption=$caption',
+        'wide home gives the top row back to content in $mode, caption=$caption',
         (tester) async {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = const Size(1280, 800);
@@ -336,34 +336,24 @@ void main() {
           addTearDown(router.dispose);
           await tester.pumpWidget(InputTestApp.router(routerConfig: router));
           await tester.pumpAndSettle();
-          expect(returnToPlayback, findsOneWidget);
-          expect(tester.widget<IconButton>(returnToPlayback).onPressed, isNull);
-          await tester.tap(returnToPlayback);
-          await tester.pumpAndSettle();
-          expect(router.routeInformationProvider.value.uri.path, '/');
+          expect(returnToPlayback, findsNothing);
+          expect(
+            find.byKey(const ValueKey('workspace-sidebar-toolbar')),
+            findsNothing,
+          );
           router.go('/video/BV1234567890');
           await tester.pumpAndSettle();
           final playback = tester.element(find.byType(_CounterPage));
           await tester.tap(find.text('count 0'));
           await tester.pump();
-          expect(returnToPlayback, findsNothing);
           for (final section in ['home', 'dynamic', 'live']) {
             await tester.tap(find.byKey(ValueKey('workspace-nav-$section')));
             await tester.pumpAndSettle();
-            expect(returnToPlayback, findsOneWidget);
-            expect(
-              tester.widget<IconButton>(returnToPlayback).onPressed,
-              isNotNull,
-            );
-            expect(findMaterialTooltip('回到播放页'), findsOneWidget);
-            expect(tester.getTopLeft(returnToPlayback).dy, lessThan(44));
-            expect(find.byType(FloatingActionButton), findsNothing);
-            await tester.tap(returnToPlayback);
+            // The old top entry is gone; retained pages still survive routing.
+            expect(returnToPlayback, findsNothing);
+            expect(findMaterialTooltip('回到播放页'), findsNothing);
+            router.go('/video/BV1234567890');
             await tester.pumpAndSettle();
-            expect(
-              router.routeInformationProvider.value.uri.path,
-              '/video/BV1234567890',
-            );
             expect(tester.element(find.byType(_CounterPage)), same(playback));
             expect(find.text('count 1'), findsOneWidget);
           }
@@ -373,16 +363,17 @@ void main() {
             find.byKey(const ValueKey('workspace-sidebar-toggle')),
           );
           await tester.pumpAndSettle();
-          expect(returnToPlayback.hitTestable(), findsOneWidget);
           tester.view.physicalSize = const Size(599, 800);
           await tester.pumpAndSettle();
-          expect(returnToPlayback, findsNothing);
+          expect(
+            tester
+                .getSize(find.byKey(const ValueKey('workspace-sidebar-region')))
+                .width,
+            0,
+          );
           tester.view.physicalSize = const Size(600, 800);
           await tester.pumpAndSettle();
-          expect(returnToPlayback.hitTestable(), findsOneWidget);
-          await tester.tap(returnToPlayback);
-          await tester.pumpAndSettle();
-          expect(tester.element(find.byType(_CounterPage)), same(playback));
+          expect(returnToPlayback, findsNothing);
           expect(disposed, isEmpty);
           expect(tester.takeException(), isNull);
         },
@@ -865,22 +856,13 @@ void main() {
                   ? findsOneWidget
                   : findsNothing,
             );
-            expect(
-              returnToPlayback,
-              !playback && width >= 600 ? findsOneWidget : findsNothing,
-            );
+            expect(returnToPlayback, findsNothing);
             expect(
               find.byKey(const ValueKey('caption-controls')),
               mobile ? findsNothing : findsOneWidget,
             );
             if (location.startsWith('/video/') ||
                 location.startsWith('/user/')) {
-              final sidebarToolbar = find.byKey(
-                const ValueKey('workspace-sidebar-toolbar'),
-              );
-              final sidebarToolbarHeight = sidebarToolbar.evaluate().isEmpty
-                  ? 0
-                  : tester.getSize(sidebarToolbar).height;
               expect(
                 tester.getTopLeft(find.byKey(ValueKey('body-$location'))).dy,
                 ((dual || single)
@@ -894,7 +876,6 @@ void main() {
                         : !mobile
                         ? 44
                         : 42) +
-                    sidebarToolbarHeight +
                     (width >= 600 ? 12 : 0),
               );
             }

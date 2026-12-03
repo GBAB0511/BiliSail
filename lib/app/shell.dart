@@ -295,9 +295,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
   ];
 
   void _openDebugTools(DebugToolsEntry tools) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(builder: tools.builder),
-    );
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute<void>(builder: tools.builder));
   }
 
   bool _usesBottomNavigation(double width) {
@@ -1042,49 +1043,17 @@ final class _BiliAppShellState extends State<BiliAppShell>
               SidebarStyle.expanded => true,
               SidebarStyle.compact => false,
             };
-            final playback = _workspace.latestPlayback;
-            final captionTools = workspaceHeaderVisibleForPlatform(
-              Theme.of(context).platform,
-            );
-            final mobileLandscape =
-                _mobile &&
-                MediaQuery.orientationOf(context) == Orientation.landscape;
-            final showSidebarToggle =
-                !compact && (!mobileLandscape || _sidebarCollapsed);
-            final showPlaybackReturn =
-                !compact &&
-                !tab.isPlayback &&
-                (!mobileLandscape || playback != null);
-            final navigationTools = showSidebarToggle || showPlaybackReturn
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (showSidebarToggle)
-                        _sidebarToggle(context, caption: captionTools),
-                      if (showPlaybackReturn)
-                        _returnToPlaybackButton(
-                          context,
-                          enabled: playback != null,
-                          caption: captionTools,
-                        ),
-                    ],
-                  )
-                : null;
             final colors = Theme.of(context).colorScheme;
+            // The old top strip only held workspace shortcuts; the sidebar now
+            // owns its own entry points, so the space belongs to the page.
             final header = [
               if (_dualTabs || _singlePage) ...[
                 if (!_android && widget.windowControlsBuilder != null)
-                  _dualWindowCaption(context, navigationTools: navigationTools)
+                  _dualWindowCaption(context)
                 else if (!_android && !_desktopDual && tab.isPlayback)
-                  _playbackHeader(context, navigationTools: navigationTools)
-                else if (navigationTools != null)
-                  SizedBox(
-                    key: const ValueKey('workspace-sidebar-toolbar'),
-                    height: captionTools ? desktopCaptionHeight : 40,
-                    child: Row(children: [navigationTools]),
-                  ),
+                  _playbackHeader(context),
               ] else
-                _tabStrip(context, navigationTools: navigationTools),
+                _tabStrip(context),
             ];
             return BottomNavigationScrollRegion(
               destination: (tab.id, tab.location),
@@ -1209,72 +1178,68 @@ final class _BiliAppShellState extends State<BiliAppShell>
     ),
   );
 
-  Widget _dualWindowCaption(BuildContext context, {Widget? navigationTools}) =>
-      SizedBox(
-        key: const ValueKey('dual-window-caption'),
-        height: desktopCaptionHeight,
-        child: Row(
-          children: [
-            ?navigationTools,
-            if (_frameShowsBack(context)) _backButton(caption: true),
-            if (!_android && _frameTab(context).isPlayback)
-              _homeButton(caption: true),
-            Expanded(
-              child:
-                  widget.dragRegionBuilder?.call(
-                    context,
-                    const Padding(
-                      padding: EdgeInsets.only(left: 14),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '哔帆',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: desktopCaptionTextStyle,
-                        ),
-                      ),
+  Widget _dualWindowCaption(BuildContext context) => SizedBox(
+    key: const ValueKey('dual-window-caption'),
+    height: desktopCaptionHeight,
+    child: Row(
+      children: [
+        if (_frameShowsBack(context)) _backButton(caption: true),
+        if (!_android && _frameTab(context).isPlayback)
+          _homeButton(caption: true),
+        Expanded(
+          child:
+              widget.dragRegionBuilder?.call(
+                context,
+                const Padding(
+                  padding: EdgeInsets.only(left: 14),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '哔帆',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: desktopCaptionTextStyle,
                     ),
-                  ) ??
-                  const SizedBox.expand(),
-            ),
-            widget.windowControlsBuilder!(context),
-          ],
+                  ),
+                ),
+              ) ??
+              const SizedBox.expand(),
         ),
-      );
+        widget.windowControlsBuilder!(context),
+      ],
+    ),
+  );
 
-  Widget _playbackHeader(BuildContext context, {Widget? navigationTools}) =>
-      SizedBox(
-        key: const ValueKey('workspace-playback-header'),
-        height: 44,
-        child: Row(
-          children: [
-            ?navigationTools,
-            if (_singlePage || _ios)
-              _backButton()
-            else
-              IconButton(
-                tooltip: '返回上一视频',
-                onPressed: _playbackWindowBack,
-                icon: const Icon(Icons.arrow_back),
-              ),
-            _homeButton(),
-            Expanded(
-              child: Text(
-                _frameTab(context).title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (!_singlePage)
-              IconButton(
-                tooltip: '关闭播放',
-                onPressed: _closePlaybackWindow,
-                icon: const Icon(Icons.close),
-              ),
-          ],
+  Widget _playbackHeader(BuildContext context) => SizedBox(
+    key: const ValueKey('workspace-playback-header'),
+    height: 44,
+    child: Row(
+      children: [
+        if (_singlePage || _ios)
+          _backButton()
+        else
+          IconButton(
+            tooltip: '返回上一视频',
+            onPressed: _playbackWindowBack,
+            icon: const Icon(Icons.arrow_back),
+          ),
+        _homeButton(),
+        Expanded(
+          child: Text(
+            _frameTab(context).title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-      );
+        if (!_singlePage)
+          IconButton(
+            tooltip: '关闭播放',
+            onPressed: _closePlaybackWindow,
+            icon: const Icon(Icons.close),
+          ),
+      ],
+    ),
+  );
 
   Object _backIdentity(WorkspaceTab tab) =>
       (widget.accountIdentity, widget.navigationMode, tab.id, tab.location);
@@ -1614,75 +1579,65 @@ final class _BiliAppShellState extends State<BiliAppShell>
     widget.onSidebarCollapsedChanged?.call(collapsed);
   }
 
-  Widget _sidebarToggle(BuildContext context, {bool caption = false}) {
+  String _sidebarToggleTooltip() => shortcutHint(
+    widget.shortcuts,
+    ShortcutAction.toggleSidebar,
+    _sidebarCollapsed ? '展开侧栏' : '收起侧栏',
+  );
+
+  Widget _sidebarToggleIcon(BuildContext context, {double size = 18}) =>
+      AnimatedRotation(
+        turns: _sidebarCollapsed ? .5 : 0,
+        duration: shouldReduceMotion(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        curve: Curves.easeInOutCubic,
+        child: Icon(Icons.menu_open_rounded, size: size),
+      );
+
+  /// Candidate A: a handle pinned to the sidebar edge, available in both
+  /// expanded and collapsed states.
+  Widget _sidebarEdgeToggle(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: caption
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: IconButton(
-        key: const ValueKey('workspace-sidebar-toggle'),
-        tooltip: shortcutHint(
-          widget.shortcuts,
-          ShortcutAction.toggleSidebar,
-          _sidebarCollapsed ? '展开侧栏' : '收起侧栏',
-        ),
-        style: caption
-            ? desktopCaptionButtonStyle
-            : IconButton.styleFrom(
-                minimumSize: const Size(36, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                foregroundColor: colors.onSurfaceVariant,
-                backgroundColor: colors.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
-              ),
-        onPressed: _toggleSidebar,
-        icon: AnimatedRotation(
-          turns: _sidebarCollapsed ? .5 : 0,
-          duration: shouldReduceMotion(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 240),
-          curve: Curves.easeInOutCubic,
-          child: Icon(Icons.menu_open_rounded, size: caption ? 18 : 20),
-        ),
+    return IconButton(
+      key: const ValueKey('workspace-sidebar-toggle'),
+      tooltip: _sidebarToggleTooltip(),
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size.square(32),
+        maximumSize: const Size.square(32),
+        padding: EdgeInsets.zero,
+        foregroundColor: colors.onSurfaceVariant,
+        backgroundColor: colors.surfaceContainerHigh,
+        shape: CircleBorder(side: BorderSide(color: colors.outlineVariant)),
       ),
+      onPressed: _toggleSidebar,
+      icon: _sidebarToggleIcon(context, size: 17),
     );
   }
 
-  Widget _returnToPlaybackButton(
-    BuildContext context, {
-    required bool enabled,
-    bool caption = false,
-  }) {
+  /// Candidate B: a compact button inside the sidebar, above the brand mark.
+  Widget _sidebarInlineToggle(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: caption
-          ? EdgeInsets.zero
-          : const EdgeInsets.only(right: 8, top: 2, bottom: 2),
-      child: IconButton(
-        key: const ValueKey('workspace-return-to-playback'),
-        tooltip: '回到播放页',
-        style: caption
-            ? desktopCaptionButtonStyle
-            : IconButton.styleFrom(
-                minimumSize: const Size(36, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                foregroundColor: colors.onSurfaceVariant,
-                disabledForegroundColor: colors.onSurface.withValues(
-                  alpha: .38,
-                ),
-                backgroundColor: colors.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
-              ),
-        onPressed: enabled ? _returnToPlayback : null,
-        icon: Icon(Icons.play_circle_outline_rounded, size: caption ? 18 : 20),
+    return IconButton(
+      key: const ValueKey('workspace-sidebar-inline-toggle'),
+      tooltip: _sidebarToggleTooltip(),
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size.square(32),
+        maximumSize: const Size.square(32),
+        padding: EdgeInsets.zero,
+        foregroundColor: colors.onSurfaceVariant,
+        backgroundColor: colors.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
       ),
+      onPressed: _toggleSidebar,
+      icon: _sidebarToggleIcon(context, size: 17),
     );
   }
 
@@ -1716,19 +1671,34 @@ final class _BiliAppShellState extends State<BiliAppShell>
         return SizedBox(
           key: const ValueKey('workspace-sidebar-region'),
           width: currentWidth,
-          child: ClipRect(
-            child: OverflowBox(
-              alignment: Alignment.centerLeft,
-              minWidth: width,
-              maxWidth: width,
-              child: Offstage(
-                offstage: currentWidth == 0,
-                child: Opacity(
-                  opacity: (currentWidth / width).clamp(0, 1),
-                  child: child,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.centerLeft,
+                    minWidth: width,
+                    maxWidth: width,
+                    child: Offstage(
+                      offstage: currentWidth == 0,
+                      child: Opacity(
+                        opacity: (currentWidth / width).clamp(0, 1),
+                        child: child,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              if (!compact)
+                Positioned(
+                  // Keep the handle stationary while the sidebar animates so
+                  // a click can finish even during the width transition.
+                  left: visible ? width - 16 : 0,
+                  top: 96,
+                  child: _sidebarEdgeToggle(context),
+                ),
+            ],
           ),
         );
       },
@@ -1783,9 +1753,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   child: Icon(
                     icon,
                     size: 21,
-                    color: selected
-                        ? colors.primary
-                        : colors.onSurfaceVariant,
+                    color: selected ? colors.primary : colors.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -1802,10 +1770,14 @@ final class _BiliAppShellState extends State<BiliAppShell>
             Expanded(
               child: ListView(
                 key: const ValueKey('workspace-primary-navigation'),
-                padding: const EdgeInsets.only(top: 20),
+                padding: const EdgeInsets.only(top: 12),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Center(child: _sidebarInlineToggle(context)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
                     child: Center(
                       child: Tooltip(
                         message: '返回首页',
@@ -2096,7 +2068,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _tabStrip(BuildContext context, {Widget? navigationTools}) {
+  Widget _tabStrip(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return ColoredBox(
       color: colors.surfaceContainerLow,
@@ -2107,7 +2079,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
             : 42,
         child: Row(
           children: [
-            ?navigationTools,
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) => Row(
@@ -2343,9 +2314,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           final buttonStyle = PageTabStyle.buttonStyle(
             context,
             fontSize: 14,
-          ).copyWith(
-            minimumSize: WidgetStatePropertyAll(const Size(48, 34)),
-          );
+          ).copyWith(minimumSize: WidgetStatePropertyAll(const Size(48, 34)));
           return _horizontalTabs(
             key: const ValueKey('home-channel-strip'),
             padding: equalWidthTabs

@@ -121,7 +121,7 @@ void main() {
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
     testWidgets(
-      'wide return raises the retained detached playback window on $platform',
+      'wide navigation raises the retained detached playback window on $platform',
       (tester) async {
         final fixture = _WindowedWorkspace(tester);
         addTearDown(fixture.dispose);
@@ -130,21 +130,12 @@ void main() {
         );
         await tester.pumpWidget(fixture.app);
         await tester.pumpAndSettle();
-        expect(returnToPlayback, findsOneWidget);
-        expect(tester.widget<IconButton>(returnToPlayback).onPressed, isNull);
+        expect(returnToPlayback, findsNothing);
         fixture.router.go('/video/BV1234567890');
         await tester.pumpAndSettle();
         final playback = tester.element(_page('tab-1'));
         final view = View.of(playback);
         final window = fixture.windows.lastWindow!;
-        // The browser can still show the return button while the route already
-        // selects playback, so repeated presses must also raise its window.
-        for (var index = 0; index < 2; index++) {
-          final activations = window.activationCount;
-          await tester.tap(returnToPlayback);
-          await tester.pumpAndSettle();
-          expect(window.activationCount, activations + 1);
-        }
         await tester.tap(find.byKey(const ValueKey('workspace-nav-dynamic')));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -152,7 +143,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         final activations = window.activationCount;
-        await tester.tap(returnToPlayback);
+        fixture.router.go('/video/BV1234567890');
         await tester.pumpAndSettle();
         expect(window.activationCount, activations + 1);
         expect(fixture.windows.creationCount, 1);
@@ -161,8 +152,7 @@ void main() {
         expect(fixture.disposedPages, isEmpty);
         window.requestClose();
         await tester.pumpAndSettle();
-        expect(returnToPlayback, findsOneWidget);
-        expect(tester.widget<IconButton>(returnToPlayback).onPressed, isNull);
+        expect(returnToPlayback, findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();

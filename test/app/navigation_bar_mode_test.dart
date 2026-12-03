@@ -98,16 +98,12 @@ void main() {
         expect(_toggle, findsOneWidget);
         await tester.tap(_toggle);
         await tester.pumpAndSettle();
-        final toolbar = find.byKey(const ValueKey('workspace-sidebar-toolbar'));
         final body = find.byKey(const ValueKey('workspace-body'));
         final mobile = platform != TargetPlatform.windows;
         expect(tester.getSize(_sidebar).width, 76);
         expect(_toggle, mobile ? findsNothing : findsOneWidget);
-        expect(toolbar, mobile ? findsNothing : findsOneWidget);
-        expect(
-          tester.getTopLeft(body).dy,
-          mobile ? 0 : tester.getSize(toolbar).height,
-        );
+        // The removed toolbar no longer steals vertical space from content.
+        expect(tester.getTopLeft(body).dy, 0);
         expect(
           tester.element(
             find.byKey(const ValueKey('navigation-threshold-content')),
@@ -227,10 +223,7 @@ void main() {
             findMaterialTooltip('返回播放'),
             bottom ? findsOneWidget : findsNothing,
           );
-          expect(
-            findMaterialTooltip('回到播放页'),
-            bottom ? findsNothing : findsOneWidget,
-          );
+          expect(findMaterialTooltip('回到播放页'), findsNothing);
           expect(tester.takeException(), isNull);
         }
       }

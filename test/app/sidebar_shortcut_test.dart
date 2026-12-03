@@ -134,7 +134,8 @@ void main() {
           findMaterialTooltip(
             settings.useAppleDefaults ? '收起侧栏（⌘ Command+B）' : '收起侧栏（Ctrl+B）',
           ),
-          mobile ? findsNothing : findsOneWidget,
+          // Edge handle and inline button share the same shortcut tooltip.
+          mobile ? findsNothing : findsNWidgets(2),
         );
         await tester.sendKeyDownEvent(modifier);
         await tester.sendKeyDownEvent(LogicalKeyboardKey.keyB);
