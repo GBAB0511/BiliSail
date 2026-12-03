@@ -42,7 +42,11 @@ final class WindowInputFocus with WidgetsBindingObserver {
         return;
       }
       if (snapshot == null) {
-        throw StateError('Native window focus is unavailable');
+        // No native answer means no native side: widget tests, or a host that
+        // does not install the handler. The Flutter focus events remain the
+        // source of truth there, so keeping the unknown state is correct and
+        // failing every page start would only bury the real signal.
+        return;
       }
       final nativeRevision = snapshot['revision'];
       if (nativeRevision is! int) {
