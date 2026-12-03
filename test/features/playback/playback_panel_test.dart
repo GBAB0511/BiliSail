@@ -45,6 +45,8 @@ import 'package:bilisail/shared/ui/playback_navigation.dart';
 import 'package:bilisail/shared/ui/playback_info_tabs.dart';
 import 'package:bilisail/shared/ui/playback_sidebar_toggle.dart';
 import 'package:bilisail/features/playback/application/playback_viewers_controller.dart';
+import 'package:bilisail/features/playback/application/playback_shortcut_controller.dart';
+import 'package:bilisail/features/playback/presentation/laptop_playback_layout.dart';
 import 'package:bilisail/core/platform/window_service.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
 import 'package:bilisail/domain/video.dart';
@@ -12089,6 +12091,105 @@ void main() {
       });
     }
   }
+
+  group('laptop control deck', () {
+    const sponsorSegment = SponsorSegment(
+      id: 'sponsor',
+      category: 'sponsor',
+      start: Duration.zero,
+      end: Duration(seconds: 20),
+      videoDuration: Duration(minutes: 3),
+    );
+
+    Future<PlaybackSession> pumpDeck(
+      WidgetTester tester, {
+      List<SponsorSegment> sponsorSegments = const [],
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(608, 1080);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final engine = _FakeEngine();
+      final session = _session(engine);
+      addTearDown(session.close);
+      // Before the first frame: the deck only rebuilds on snapshot changes.
+      session.sponsorSegments = sponsorSegments;
+      engine._emit(
+        const PlaybackSnapshot(
+          phase: PlaybackPhase.playing,
+          generation: 1,
+          desiredPlaying: true,
+          position: Duration(seconds: 5),
+          duration: Duration(minutes: 3),
+        ),
+      );
+      final shortcuts = PlaybackShortcutController(
+        session: session,
+        settings: () => const AppSettings.defaults().shortcuts,
+        active: () => true,
+        fullscreen: () => true,
+        toggleFullscreen: () {},
+        toggleDanmaku: () {},
+        volumeFeedback: (_) {},
+      );
+      addTearDown(shortcuts.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LaptopControlDeck(
+              session: session,
+              settings: const AppSettings.defaults(),
+              shortcuts: shortcuts,
+              playerBoundsKey: GlobalKey(),
+              fullScreen: true,
+              onToggleDanmaku: () {},
+              onExitSplit: () {},
+              onExitFullScreen: () {},
+              onMenuChanged: (_) {},
+              onFocus: () {},
+            ),
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+      return session;
+    }
+
+    testWidgets('the sponsor skip key lives in the deck while a segment runs', (
+      tester,
+    ) async {
+      final session = await pumpDeck(tester, sponsorSegments: [sponsorSegment]);
+
+      final skip = find.byKey(const ValueKey('fold-sponsor-skip'));
+      expect(skip, findsOneWidget);
+      await tester.tap(skip);
+      await _pumpFrames(tester);
+      expect(
+        session.engine.currentSnapshot.position,
+        const Duration(seconds: 20),
+      );
+      // The segment has ended, so the key leaves the deck with it.
+      expect(skip, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    });
+
+    testWidgets('the clock sits above the right end of the scrubber', (
+      tester,
+    ) async {
+      await pumpDeck(tester);
+
+      final clock = tester.getRect(find.byKey(const ValueKey('deck-clock')));
+      final bar = tester.getRect(find.byType(PlaybackTimelineBar));
+      final title = tester.getRect(find.byKey(const ValueKey('deck-title')));
+      expect(clock.bottom, lessThanOrEqualTo(bar.top + 1));
+      expect(clock.right, closeTo(bar.right, 8));
+      // It no longer rides the header row beside the title.
+      expect(clock.top, greaterThan(title.top));
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFrames(tester);
+    });
+  });
 }
 
 void _expectPlayerSemantics(

@@ -334,8 +334,9 @@ class _LaptopControlDeckState extends State<LaptopControlDeck> {
             // A live stream has neither the scrubber nor the rate strip, so both
             // heights have to drop out together; keeping the scrubber's share
             // here asked for room the panel would never need and pushed a
-            // perfectly usable panel into the scrolling fallback.
-            final fixed = 22 + 48 + 44 + (session.isLive ? 0 : 32 + 40);
+            // perfectly usable panel into the scrolling fallback. The clock
+            // above the scrubber adds its own line to the same non-live branch.
+            final fixed = 22 + 48 + 44 + (session.isLive ? 0 : 50 + 40);
             // The flexible slot needs room for the largest transport (84) plus
             // breathing space; anything less and the keys would be squeezed.
             final roomy = constraints.maxHeight >= fixed + 130;
@@ -447,23 +448,17 @@ class _HeaderRow extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 12),
-        PlaybackSnapshotBuilder(
-          snapshots: session.snapshots,
-          select: (snapshot) => (snapshot.position, snapshot.duration),
-          builder: (context, snapshot) => Text(
-            session.isLive
-                ? '直播中'
-                : '${formatPlaybackTime(snapshot.position)} / '
-                      '${formatPlaybackTime(snapshot.duration)}',
-            key: const ValueKey('deck-clock'),
-            style: const TextStyle(
+        // A live stream has no scrubber, so its clock has nowhere else to go.
+        if (session.isLive)
+          const Text(
+            '直播中',
+            key: ValueKey('deck-clock'),
+            style: TextStyle(
               color: Colors.white70,
               fontSize: 13,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-        ),
       ],
     );
   }
@@ -591,15 +586,31 @@ class _SecondaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PlaybackSnapshotBuilder(
     snapshots: session.snapshots,
-    select: (snapshot) => (snapshot.duration, snapshot.position.inSeconds),
+    // Seconds keep the row from rebuilding every frame; the segment identity
+    // rides along so the skip key appears and disappears on the exact segment
+    // bounds rather than waiting for the next tick of the clock.
+    select: (snapshot) => (
+      snapshot.duration,
+      snapshot.position.inSeconds,
+      session.currentSponsor?.start,
+      session.currentSponsor?.end,
+    ),
     builder: (context, snapshot) {
       final chapters = session.isLive
           ? const <VideoChapter>[]
           : normalizeChapters(session.chapters, snapshot.duration);
       final compose = composeDanmaku;
+      final sponsor = session.currentSponsor;
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          if (sponsor != null)
+            _DeckIconButton(
+              key: const ValueKey('fold-sponsor-skip'),
+              tooltip: '跳过${sponsorCategoryLabel(sponsor.category)}',
+              onPressed: () => unawaited(session.skipSponsor(sponsor)),
+              icon: const Icon(Icons.fast_forward_rounded),
+            ),
           _DeckIconButton(
             key: const ValueKey('fold-danmaku'),
             tooltip: settings.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
@@ -716,33 +727,54 @@ class _TimelineRow extends StatelessWidget {
       snapshot.duration.inMilliseconds,
       snapshot.buffered.inMilliseconds,
     ),
-    builder: (context, snapshot) => SizedBox(
-      height: PlaybackTimelineBar.heightFor(
-        width: MediaQuery.sizeOf(context).width,
-        duration: snapshot.duration,
-        chapters: session.chapters,
-        trend: session.highEnergy.value,
-      ),
-      child: PlaybackTimelineBar(
-        key: ValueKey(session.sourceGeneration),
-        playerBoundsKey: playerBoundsKey,
-        position: snapshot.position,
-        duration: snapshot.duration,
-        buffered: snapshot.buffered,
-        chapters: session.chapters,
-        highEnergy: session.highEnergy,
-        storyboard: session.storyboard,
-        storyboardLoading: session.storyboardLoading,
-        storyboardMessage: session.storyboardMessage,
-        sourceGeneration: session.sourceGeneration,
-        onPreviewRequest: () => unawaited(session.ensureStoryboard()),
-        onSeek: (position) async {
-          if (session.media != null && session.error == null) {
-            await session.seek(position);
-          }
-        },
-        onMenuChanged: onMenuChanged,
-      ),
+    builder: (context, snapshot) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The clock sits above the scrubber's right end: the eye checks how
+        // far in exactly where the thumb decides where to grab.
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            '${formatPlaybackTime(snapshot.position)} / '
+            '${formatPlaybackTime(snapshot.duration)}',
+            key: const ValueKey('deck-clock'),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        SizedBox(
+          height: PlaybackTimelineBar.heightFor(
+            width: MediaQuery.sizeOf(context).width,
+            duration: snapshot.duration,
+            chapters: session.chapters,
+            trend: session.highEnergy.value,
+          ),
+          child: PlaybackTimelineBar(
+            key: ValueKey(session.sourceGeneration),
+            playerBoundsKey: playerBoundsKey,
+            position: snapshot.position,
+            duration: snapshot.duration,
+            buffered: snapshot.buffered,
+            chapters: session.chapters,
+            highEnergy: session.highEnergy,
+            storyboard: session.storyboard,
+            storyboardLoading: session.storyboardLoading,
+            storyboardMessage: session.storyboardMessage,
+            sourceGeneration: session.sourceGeneration,
+            onPreviewRequest: () => unawaited(session.ensureStoryboard()),
+            onSeek: (position) async {
+              if (session.media != null && session.error == null) {
+                await session.seek(position);
+              }
+            },
+            onMenuChanged: onMenuChanged,
+          ),
+        ),
+      ],
     ),
   );
 }

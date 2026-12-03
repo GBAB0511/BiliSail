@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/platform/fold_state_manager.dart';
 import '../../../core/platform/fold_state_service.dart';
 
 /// Always-on readout of the panel and hinge angle the platform reports.
@@ -55,8 +56,13 @@ class _FoldStateBadgeState extends State<FoldStateBadge> {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
+    // The merged reading, not just the raw sensor: after a rotation the
+    // posture and the crease direction are what tell the merged story apart
+    // from the platform's re-derived one.
+    final fold = FoldStateScope.of(context);
     final metrics = widget.showMetrics
-        ? '${_state.widthDp.round()}×${_state.heightDp.round()}dp · '
+        ? '${fold.postureLabel} · 折痕${fold.creaseLabel} · '
+              '${_state.widthDp.round()}×${_state.heightDp.round()}dp · '
               '显示 ${_state.displayId}'
               '${_state.hasHingeSensor ? '' : ' · 无铰链传感器'}'
         : null;

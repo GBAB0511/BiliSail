@@ -3,6 +3,7 @@ import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/widgets.dart';
 
+import '../../domain/app_orientation.dart';
 import 'fold_state_service.dart';
 
 /// Device posture as Android defines it for foldables.
@@ -65,6 +66,31 @@ final class FoldSnapshot {
 
   bool get isHalfOpen => posture == FoldPosture.halfOpen;
 
+  /// The hinge sensor's own verdict: the two panels are physically half opened.
+  ///
+  /// The platform re-derives its posture from the fold's orientation, so turning
+  /// a device that stands in this hold makes it re-report the panel as flat even
+  /// though the hinge angle has not moved. The angle is the physical truth;
+  /// posture alone is not, and dropping the split over it reads to the user as
+  /// "rotating broke the layout".
+  bool get isPhysicallyHalfOpen =>
+      hingeAngleSaysHalfOpen(angle, hasHingeSensor);
+
+  /// Posture name for the on-screen diagnostics.
+  String get postureLabel => switch (posture) {
+    FoldPosture.unknown => '未知',
+    FoldPosture.expanded => '展开',
+    FoldPosture.halfOpen => '半开',
+    FoldPosture.folded => '合起',
+  };
+
+  /// Crease direction for the on-screen diagnostics.
+  String get creaseLabel => switch (axis) {
+    CreaseAxis.none => '无',
+    CreaseAxis.horizontal => '横',
+    CreaseAxis.vertical => '竖',
+  };
+
   @override
   bool operator ==(Object other) =>
       other is FoldSnapshot &&
@@ -85,6 +111,38 @@ final class FoldSnapshot {
       'crease: $creaseBounds, angle: $angle, screen: ${screen.name})';
 }
 
+/// Each side of the crease has to keep at least this share of the screen.
+const _minAreaFraction = 0.15;
+
+/// The window orientation that keeps the crease across the screen.
+///
+/// The hinge is a line fixed to the panel, so the crease runs across a portrait
+/// window and down a landscape one. A video that locked the window landscape
+/// before the device was folded therefore reaches the hold with a vertical
+/// crease: the device is half opened, but [FoldSnapshot.isLaptop] can never
+/// become true in that window. The only way in is to turn the window first, so
+/// a vertical crease asks for the opposite of the current orientation while a
+/// horizontal one asks to keep it.
+///
+/// Returns null when the device is not half opened or no window has been
+/// reported yet — both mean "the hold does not own the screen".
+FullScreenOrientation? holdWindowOrientation(
+  FoldSnapshot snapshot,
+  Size windowSize,
+) {
+  if (!snapshot.isHalfOpen) return null;
+  if (windowSize.isEmpty) return null;
+  final landscape = windowSize.width > windowSize.height;
+  if (snapshot.axis == CreaseAxis.vertical) {
+    return landscape
+        ? FullScreenOrientation.portrait
+        : FullScreenOrientation.landscape;
+  }
+  return landscape
+      ? FullScreenOrientation.landscape
+      : FullScreenOrientation.portrait;
+}
+
 /// Merges the window's display features with the sensor reading.
 ///
 /// Pure so the rules can be tested without a window: [media] supplies posture
@@ -94,6 +152,10 @@ FoldSnapshot resolveFoldSnapshot(MediaQueryData media, FoldState native) {
   final size = media.size;
   if (size.isEmpty) return FoldSnapshot.unknown;
 
+  // The posture is re-derived by the platform and a turned device can be
+  // re-reported as flat while the hinge angle is unchanged. When the sensor
+  // proves the panels are still half opened, its verdict outranks the posture.
+  final halfOpenByHinge = native.isPhysicallyHalfOpen;
   var sawFoldable = false;
   for (final feature in media.displayFeatures) {
     final foldable =
@@ -102,8 +164,17 @@ FoldSnapshot resolveFoldSnapshot(MediaQueryData media, FoldState native) {
     if (!foldable) continue;
     sawFoldable = true;
     // A flat crease is still reported on most folding panels, and treating its
-    // presence alone as "half open" would split a fully opened screen.
-    if (feature.state != DisplayFeatureState.postureHalfOpened) continue;
+    // presence alone as "half open" would split a fully opened screen. When the
+    // hinge angle proves the panels are half opened, a re-derived posture has
+    // to stand aside: the angle band excludes a truly flat (180°) or shut (0°)
+    // panel, so the reading cannot split a screen that is not in the hold.
+    final reported = feature.state;
+    final halfOpen =
+        reported == DisplayFeatureState.postureHalfOpened ||
+        (halfOpenByHinge &&
+            (reported == DisplayFeatureState.postureFlat ||
+                reported == DisplayFeatureState.unknown));
+    if (!halfOpen) continue;
     final bounds = feature.bounds;
     if (!bounds.left.isFinite ||
         !bounds.top.isFinite ||
@@ -160,9 +231,6 @@ FoldSnapshot resolveFoldSnapshot(MediaQueryData media, FoldState native) {
     hasHingeSensor: native.hasHingeSensor,
   );
 }
-
-/// Each side of the crease has to keep at least this share of the screen.
-const _minAreaFraction = 0.15;
 
 /// The system-wide fold state: window posture, hinge angle and active panel.
 ///

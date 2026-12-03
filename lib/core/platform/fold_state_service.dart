@@ -67,6 +67,15 @@ final class FoldState {
 
   String get label => '当前屏幕：$screenLabel；当前折叠角度：$angleLabel';
 
+  /// The hinge sensor's own verdict: the two panels are physically half opened.
+  ///
+  /// The platform re-derives its posture from the fold's orientation, so turning
+  /// a device that stands in the laptop hold makes it re-report the panel as
+  /// flat even though the hinge angle has not moved. The angle is the physical
+  /// truth; posture alone is not.
+  bool get isPhysicallyHalfOpen =>
+      hingeAngleSaysHalfOpen(angle, hasHingeSensor);
+
   @override
   bool operator ==(Object other) =>
       other is FoldState &&
@@ -89,6 +98,19 @@ final class FoldState {
 /// A shut fold sits close to zero; a few degrees of sensor noise must not be
 /// read as an open device.
 const _closedAngle = 15.0;
+
+/// Half opened per the platform's own definition: a hinge angle between these
+/// bounds. Judged here so the verdict survives a posture the platform
+/// re-derived from the fold's orientation after the device was turned.
+const _halfOpenAngleMin = 30.0;
+const _halfOpenAngleMax = 150.0;
+
+/// Whether a hinge angle reading proves the panels are physically half opened.
+bool hingeAngleSaysHalfOpen(double? angle, bool hasHingeSensor) =>
+    hasHingeSensor &&
+    angle != null &&
+    angle >= _halfOpenAngleMin &&
+    angle <= _halfOpenAngleMax;
 
 /// A cover panel stays well below this even on a large phone, while an inner
 /// panel is always wider than a tablet's portrait width.

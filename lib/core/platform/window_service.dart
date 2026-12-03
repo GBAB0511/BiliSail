@@ -11,7 +11,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../domain/app_orientation.dart';
 import 'window_size_policy.dart';
 
-enum FullScreenOrientation { portrait, landscape }
+export '../../domain/app_orientation.dart' show FullScreenOrientation;
 
 class WindowService {
   bool get supportsBackgroundAudio => Platform.isAndroid || Platform.isIOS;

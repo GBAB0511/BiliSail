@@ -3,6 +3,7 @@ import 'dart:ui'
 
 import 'package:bilisail/core/platform/fold_state_manager.dart';
 import 'package:bilisail/core/platform/fold_state_service.dart';
+import 'package:bilisail/domain/app_orientation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -95,6 +96,82 @@ void main() {
       expect(snapshot.posture, FoldPosture.expanded);
       expect(snapshot.creaseBounds, isNull);
       expect(snapshot.isLaptop, isFalse);
+    });
+
+    test('a turned device keeps the hold when the posture is re-reported flat', () {
+      // Turning a standing device makes some platforms re-derive the posture
+      // from the fold's orientation and report flat, while the hinge angle has
+      // not moved. The angle is the physical truth; dropping the split over the
+      // re-report is what read as "rotating broke the layout".
+      final snapshot = resolveFoldSnapshot(
+        _media(
+          features: [
+            _crease(
+              bounds: const Rect.fromLTWH(0, 428, 608, 4),
+              state: DisplayFeatureState.postureFlat,
+            ),
+          ],
+        ),
+        const FoldState(angle: 96, hasHingeSensor: true),
+      );
+
+      expect(snapshot.posture, FoldPosture.halfOpen);
+      expect(snapshot.axis, CreaseAxis.horizontal);
+      expect(snapshot.isLaptop, isTrue);
+      expect(snapshot.isPhysicallyHalfOpen, isTrue);
+    });
+
+    test('a re-reported flat posture cannot resurrect a vertical crease', () {
+      final snapshot = resolveFoldSnapshot(
+        _media(
+          features: [
+            _crease(
+              bounds: const Rect.fromLTWH(304, 0, 0, 860),
+              state: DisplayFeatureState.postureFlat,
+            ),
+          ],
+        ),
+        const FoldState(angle: 96, hasHingeSensor: true),
+      );
+
+      expect(snapshot.posture, FoldPosture.halfOpen);
+      expect(snapshot.axis, CreaseAxis.vertical);
+      expect(snapshot.isLaptop, isFalse);
+    });
+
+    test('a flat posture without a hinge angle stays flat', () {
+      final snapshot = resolveFoldSnapshot(
+        _media(
+          features: [
+            _crease(
+              bounds: const Rect.fromLTWH(0, 428, 608, 4),
+              state: DisplayFeatureState.postureFlat,
+            ),
+          ],
+        ),
+        FoldState.unknown,
+      );
+
+      expect(snapshot.posture, FoldPosture.expanded);
+      expect(snapshot.creaseBounds, isNull);
+    });
+
+    test('an unreadable posture defers to the hinge angle', () {
+      final snapshot = resolveFoldSnapshot(
+        _media(
+          features: [
+            _crease(
+              bounds: const Rect.fromLTWH(0, 428, 608, 4),
+              state: DisplayFeatureState.unknown,
+            ),
+          ],
+        ),
+        const FoldState(angle: 96, hasHingeSensor: true),
+      );
+
+      expect(snapshot.posture, FoldPosture.halfOpen);
+      expect(snapshot.axis, CreaseAxis.horizontal);
+      expect(snapshot.isLaptop, isTrue);
     });
 
     test('a crease pinned to an edge is treated as a glitch', () {
@@ -320,6 +397,59 @@ void main() {
       // Not delayed: unfolding is exactly what the user is watching.
       expect(manager.snapshot.isLaptop, isFalse);
       expect(notifications, 1);
+    });
+  });
+
+  group('holdWindowOrientation', () {
+    const portraitWindow = Size(608, 860);
+    const landscapeWindow = Size(860, 608);
+    const halfOpenHorizontal = FoldSnapshot(
+      posture: FoldPosture.halfOpen,
+      axis: CreaseAxis.horizontal,
+    );
+    const halfOpenVertical = FoldSnapshot(
+      posture: FoldPosture.halfOpen,
+      axis: CreaseAxis.vertical,
+    );
+
+    test('a crease across the window keeps the current orientation', () {
+      expect(
+        holdWindowOrientation(halfOpenHorizontal, portraitWindow),
+        FullScreenOrientation.portrait,
+      );
+      expect(
+        holdWindowOrientation(halfOpenHorizontal, landscapeWindow),
+        FullScreenOrientation.landscape,
+      );
+    });
+
+    test('a crease down the window asks for the opposite orientation', () {
+      // A landscape video pins the window before the device is folded, so the
+      // hold is reached with a vertical crease; the window has to turn first.
+      expect(
+        holdWindowOrientation(halfOpenVertical, landscapeWindow),
+        FullScreenOrientation.portrait,
+      );
+      expect(
+        holdWindowOrientation(halfOpenVertical, portraitWindow),
+        FullScreenOrientation.landscape,
+      );
+    });
+
+    test('a device that is not half opened holds nothing', () {
+      const expanded = FoldSnapshot(
+        posture: FoldPosture.expanded,
+        axis: CreaseAxis.horizontal,
+      );
+      expect(holdWindowOrientation(expanded, portraitWindow), isNull);
+      expect(
+        holdWindowOrientation(FoldSnapshot.unknown, portraitWindow),
+        isNull,
+      );
+    });
+
+    test('without a reported window nothing can be held', () {
+      expect(holdWindowOrientation(halfOpenHorizontal, Size.zero), isNull);
     });
   });
 }

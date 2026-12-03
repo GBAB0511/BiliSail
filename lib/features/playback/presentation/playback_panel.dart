@@ -852,45 +852,54 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _foldManager?.removeListener(_onFoldStateChanged);
     _foldManager = manager;
     manager?.addListener(_onFoldStateChanged);
-    _laptopSplit = manager?.snapshot.isLaptop ?? false;
-    _laptopOrientation = _laptopSplit ? _orientationFor(manager) : null;
-    _maybeAutoFullScreen();
+    _applyFoldHold(manager);
   }
 
-  /// Orientation that keeps the crease horizontal.
+  /// Aligns the split state with [holdWindowOrientation].
   ///
-  /// Taken from the window the manager last saw rather than from `MediaQuery`,
-  /// because this runs from a notifier callback where an inherited lookup would
-  /// register a dependency mid-frame.
-  FullScreenOrientation? _orientationFor(FoldStateManager? manager) {
-    final size = manager?.windowSize ?? Size.zero;
-    // No window reported yet: fall back to the video's own preference rather
-    // than guess from an empty size.
-    if (size.isEmpty) return null;
-    return size.width > size.height
-        ? FullScreenOrientation.landscape
-        : FullScreenOrientation.portrait;
+  /// The hold exists whenever the device is half opened and a window has been
+  /// reported — even when the crease arrives vertically, because that is what a
+  /// window pinned by a landscape video looks like after folding. The hold's
+  /// orientation then turns the window until the crease runs across it and the
+  /// split layout can appear.
+  void _applyFoldHold(FoldStateManager? manager) {
+    final hold = holdWindowOrientation(
+      manager?.snapshot ?? FoldSnapshot.unknown,
+      manager?.windowSize ?? Size.zero,
+    );
+    _laptopSplit = hold != null;
+    _laptopOrientation = hold;
+    _maybeAutoFullScreen();
   }
 
   void _onFoldStateChanged() {
     final snapshot = _foldManager?.snapshot ?? FoldSnapshot.unknown;
-    final laptop = snapshot.isLaptop;
+    final hold = holdWindowOrientation(
+      snapshot,
+      _foldManager?.windowSize ?? Size.zero,
+    );
+    // Turning a standing device can make the platform drop or re-derive the
+    // fold under this window while the hinge angle still says half opened. The
+    // hold has not ended — the pin is re-asserted instead of released, and the
+    // split resumes as soon as the crease is reported across the window again.
+    if (hold == null && snapshot.isPhysicallyHalfOpen && _laptopSplit) {
+      _refreshWindowOrientation();
+      return;
+    }
+    final laptop = hold != null;
     if (laptop == _laptopSplit) {
       // The hold can be published before the window has ever been reported, so
       // the pin would stay empty and the player would fall back to the video's
       // own landscape preference — which is exactly how a turn of the wrist
       // used to break the layout. Fill it in as soon as it can be resolved.
-      if (laptop && !_laptopPinReleased && _laptopOrientation == null) {
-        final pin = _orientationFor(_foldManager);
-        if (pin != null) {
-          _laptopOrientation = pin;
-          _refreshWindowOrientation();
-        }
+      if (laptop && !_laptopPinReleased && _laptopOrientation != hold) {
+        _laptopOrientation = hold;
+        _refreshWindowOrientation();
       }
       return;
     }
     _laptopSplit = laptop;
-    _laptopOrientation = laptop ? _orientationFor(_foldManager) : null;
+    _laptopOrientation = hold;
     // Leaving the hold is the only thing that revives a fullscreen the user
     // dismissed, so folding again re-offers the split.
     if (!laptop) {
@@ -3007,39 +3016,46 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                 sponsorBlockBottomPadding:
                                     settings.sponsorBlockBottomPadding,
                                 children: [
-                                  LayoutId(
-                                    id: _BottomPlayerSlot.sponsor,
-                                    child: PlaybackSnapshotBuilder(
-                                      snapshots: session.snapshots,
-                                      select: (_) => session.currentSponsor,
-                                      builder: (context, _) {
-                                        final segment = session.currentSponsor;
-                                        if (segment == null) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return FilledButton.icon(
-                                          key: const ValueKey(
-                                            'player-sponsor-skip',
-                                          ),
-                                          style: FilledButton.styleFrom(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            minimumSize: const Size(0, 32),
-                                          ),
-                                          onPressed: () => unawaited(
-                                            session.skipSponsor(segment),
-                                          ),
-                                          icon: const Icon(
-                                            Icons.fast_forward,
-                                            size: 18,
-                                          ),
-                                          label: Text(
-                                            '跳过${sponsorCategoryLabel(segment.category)}',
-                                          ),
-                                        );
-                                      },
+                                  // In the laptop hold the picture panel is a
+                                  // pure output surface — the split layout
+                                  // absorbs every tap above the crease — so
+                                  // the skip button only exists as a deck key
+                                  // there instead of a dead overlay here.
+                                  if (!_folded)
+                                    LayoutId(
+                                      id: _BottomPlayerSlot.sponsor,
+                                      child: PlaybackSnapshotBuilder(
+                                        snapshots: session.snapshots,
+                                        select: (_) => session.currentSponsor,
+                                        builder: (context, _) {
+                                          final segment =
+                                              session.currentSponsor;
+                                          if (segment == null) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          return FilledButton.icon(
+                                            key: const ValueKey(
+                                              'player-sponsor-skip',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              minimumSize: const Size(0, 32),
+                                            ),
+                                            onPressed: () => unawaited(
+                                              session.skipSponsor(segment),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.fast_forward,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              '跳过${sponsorCategoryLabel(segment.category)}',
+                                            ),
+                                          );
+                                        },
+                                      ),
                                     ),
-                                  ),
                                   PlaybackSnapshotBuilder(
                                     snapshots: session.snapshots,
                                     select: (snapshot) =>
