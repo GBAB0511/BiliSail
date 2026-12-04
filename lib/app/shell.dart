@@ -230,12 +230,96 @@ final class BiliAppShell extends StatefulWidget {
   State<BiliAppShell> createState() => _BiliAppShellState();
 }
 
+/// 一帧工作区外壳：官方 `GlassScaffold` + 官方 `bottomBar` 槽位。
+///
+/// 之所以单独成为一个 StatefulWidget，是因为显隐状态要同时给 body（滚动判定）和
+/// bottomBar（滑出动画）使用，而两者在 `GlassScaffold` 里是兄弟节点，只能由共同
+/// 祖先持有。放在这里而不是提到 `_BiliAppShellState`，是为了让每个工作区标签各自
+/// 持有自己的显隐状态——切换标签不该把上一页的隐藏状态带过来。
+final class _WorkspaceChrome extends StatefulWidget {
+  const _WorkspaceChrome({
+    required this.backgroundColor,
+    required this.keyboardOpen,
+    required this.floatingActionButton,
+    required this.bottomBar,
+    required this.builder,
+  });
+
+  final Color? backgroundColor;
+  final bool keyboardOpen;
+  final Widget? floatingActionButton;
+
+  /// 为空表示本页不该有底部导航（播放、个人页等自有导航的页面）。
+  final Widget? bottomBar;
+  final Widget Function(BuildContext context, ValueNotifier<bool> visibility)
+  builder;
+
+  @override
+  State<_WorkspaceChrome> createState() => _WorkspaceChromeState();
+}
+
+final class _WorkspaceChromeState extends State<_WorkspaceChrome> {
+  /// 滚动判定写入、导航槽位读取。初值可见：新页面不应带着隐藏状态出现。
+  final _visibility = ValueNotifier<bool>(true);
+
+  @override
+  void dispose() {
+    _visibility.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = widget.bottomBar;
+    final fab = widget.floatingActionButton;
+    return GlassScaffold(
+      backgroundColor: widget.backgroundColor,
+      // 槽位里装的是 BottomNavigationSlot 而不是裸的 GlassTabBar，框架无法自己
+      // 认出「原生标签栏」，会补一层底部渐隐。原生 UITabBar 不画这层底色，内容
+      // 从胶囊下方滚过时保持清晰，所以这里显式关掉。
+      bottomEdgeFade: false,
+      // 背景是纯色，采样成纹理没有收益，只会多一层 GPU 图层和一个 Ticker。
+      enableBackgroundSampling: false,
+      // Scaffold 的 floatingActionButton 槽位在 GlassScaffold 里对应 bodyOverlays：
+      // 它在 body 之上、导航之下，是官方留给浮动元素的位置。导航现在浮在内容上，
+      // 按钮必须抬到胶囊以上，否则会压在玻璃面上。
+      bodyOverlays: fab == null
+          ? null
+          : [
+              Positioned(
+                right: 16,
+                bottom:
+                    MediaQuery.paddingOf(context).bottom +
+                    _BiliAppShellState._bottomNavigationHeight +
+                    12,
+                child: fab,
+              ),
+            ],
+      bottomBar: bar == null
+          ? null
+          : BottomNavigationSlot(
+              visibility: _visibility,
+              keyboardOpen: widget.keyboardOpen,
+              floatingGap: _BiliAppShellState._bottomNavigationGap,
+              child: bar,
+            ),
+      body: widget.builder(context, _visibility),
+    );
+  }
+}
+
 final class _BiliAppShellState extends State<BiliAppShell>
     with WidgetsBindingObserver {
-  // 胶囊本体是 44dp（barHeight 40 加上自身上下 2dp 内边距），浮动在这个槽位里；
-  // 预留高度固定 52dp，因此内容区底部始终空出一条 8dp 的浮动间隙。这个值同时被
-  // 键盘、布局相关测试引用，不要按设备改动。
+  // 胶囊本体是 44dp（barHeight 40 加上自身上下 2dp 内边距）。内容现在从胶囊下方
+  // 滚过（官方 extendBody 行为），这个高度只用于浮动按钮的避让与间距换算。
   static const _bottomNavigationHeight = 52.0;
+
+  /// 胶囊下沿与安全区底边之间保留的浮动间隙，等于 52 − 44。
+  static const _bottomNavigationGap =
+      _bottomNavigationHeight - _bottomNavigationBarHeight;
+
+  /// 胶囊本体高度：barHeight 40 + 上下各 2dp 的玻璃内边距。
+  static const _bottomNavigationBarHeight = 44.0;
 
   final _workspace = WorkspaceTabs();
   final _searchControllers = <String, TextEditingController>{};
@@ -1009,62 +1093,66 @@ final class _BiliAppShellState extends State<BiliAppShell>
   ) => WorkspaceFrameTab(
     tab: tab,
     child: Builder(
-      builder: (context) => Scaffold(
-        backgroundColor: _android || _compactChannels
-            ? Theme.of(context).colorScheme.surface
-            : null,
-        floatingActionButton:
-            _usesBottomNavigation(_navigationWidth) &&
-                _dualTabs &&
-                !_desktopDual &&
-                !tab.isPlayback &&
-                !tab.hasOwnNavigation &&
-                _workspace.playbackId != null &&
-                !(_gestureDestination?.id == tab.id &&
-                    (_gestureSource?.isPlayback ?? false) &&
-                    _workspace.playbackHistory.isEmpty)
-            ? FloatingActionButton.small(
-                tooltip: '返回播放',
-                onPressed: () => _selectTab(_workspace.playbackId!),
-                child: const Icon(Icons.play_arrow_rounded),
-              )
-            : null,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final availableWidth = constraints
-                .deflate(MediaQuery.paddingOf(context))
-                .maxWidth;
-            final compact = _usesBottomNavigation(availableWidth);
-            final bottomNavigation =
-                compact &&
-                !tab.isPlayback &&
-                !tab.isProfile &&
-                !tab.hasOwnNavigation &&
-                !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
-            final extended = switch (widget.sidebarStyle) {
-              SidebarStyle.automatic =>
-                availableWidth >= widget.sidebarExpandedWidth,
-              SidebarStyle.expanded => true,
-              SidebarStyle.compact => false,
-            };
-            final colors = Theme.of(context).colorScheme;
-            // The old top strip only held workspace shortcuts; the sidebar now
-            // owns its own entry points, so the space belongs to the page.
-            final header = [
-              if (_dualTabs || _singlePage) ...[
-                if (!_android && widget.windowControlsBuilder != null)
-                  _dualWindowCaption(context)
-                else if (!_android && !_desktopDual && tab.isPlayback)
-                  _playbackHeader(context),
-              ] else
-                _tabStrip(context),
-            ];
-            return BottomNavigationScrollRegion(
+      builder: (context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final availableWidth = constraints
+              .deflate(MediaQuery.paddingOf(context))
+              .maxWidth;
+          final compact = _usesBottomNavigation(availableWidth);
+          final bottomNavigation =
+              compact &&
+              !tab.isPlayback &&
+              !tab.isProfile &&
+              !tab.hasOwnNavigation &&
+              !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
+          final extended = switch (widget.sidebarStyle) {
+            SidebarStyle.automatic =>
+              availableWidth >= widget.sidebarExpandedWidth,
+            SidebarStyle.expanded => true,
+            SidebarStyle.compact => false,
+          };
+          final colors = Theme.of(context).colorScheme;
+          // The old top strip only held workspace shortcuts; the sidebar now
+          // owns its own entry points, so the space belongs to the page.
+          final header = [
+            if (_dualTabs || _singlePage) ...[
+              if (!_android && widget.windowControlsBuilder != null)
+                _dualWindowCaption(context)
+              else if (!_android && !_desktopDual && tab.isPlayback)
+                _playbackHeader(context),
+            ] else
+              _tabStrip(context),
+          ];
+          // Scaffold 之前会把键盘 inset 从 body 的 MediaQuery 里扣掉，这里直接
+          // 读视图的原始值，语义与改动前一致。
+          final keyboardOpen = View.of(context).viewInsets.bottom > 0;
+          return _WorkspaceChrome(
+            backgroundColor: _android || _compactChannels
+                ? colors.surface
+                : Theme.of(context).scaffoldBackgroundColor,
+            keyboardOpen: keyboardOpen,
+            floatingActionButton:
+                _usesBottomNavigation(_navigationWidth) &&
+                    _dualTabs &&
+                    !_desktopDual &&
+                    !tab.isPlayback &&
+                    !tab.hasOwnNavigation &&
+                    _workspace.playbackId != null &&
+                    !(_gestureDestination?.id == tab.id &&
+                        (_gestureSource?.isPlayback ?? false) &&
+                        _workspace.playbackHistory.isEmpty)
+                ? FloatingActionButton.small(
+                    tooltip: '返回播放',
+                    onPressed: () => _selectTab(_workspace.playbackId!),
+                    child: const Icon(Icons.play_arrow_rounded),
+                  )
+                : null,
+            bottomBar: bottomNavigation ? _bottomNavigation(context) : null,
+            builder: (context, visibility) => BottomNavigationScrollRegion(
               destination: (tab.id, tab.location),
-              navigation: bottomNavigation ? _bottomNavigation(context) : null,
-              navigationHeight: _bottomNavigationHeight,
-              // Scaffold removes the keyboard insets from its body's MediaQuery.
-              keyboardOpen: View.of(context).viewInsets.bottom > 0,
+              hasNavigation: bottomNavigation,
+              keyboardOpen: keyboardOpen,
+              visibility: visibility,
               manualToggle: tab.isFeatured,
               featuredSidebarNavigation:
                   !compact && (tab.isFeatured || tab.isStory)
@@ -1175,9 +1263,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   ),
                 ],
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     ),
   );
@@ -1929,13 +2017,13 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final unselected = colors.onSurface.withValues(alpha: 0.72);
     final selectedColor = highlighted ? colors.primary : unselected;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    // 槽位由 BottomNavigationScrollRegion 以 52dp 的 Positioned 给出，条本身只有
-    // 44dp（barHeight 40 + 上下各 2dp 内边距），所以顶对齐、留出下方 8dp 的浮动间隙。
-    // 这里只允许条自身绘制玻璃，不能给 Align / ConstrainedBox 加任何背景：一旦铺底
-    // 就是全宽矩形，胶囊的玻璃会随之失去透明与折射。
-    return Align(
+    // 位置由 GlassScaffold 的 bottomBar 槽位决定：左右贴边、底部贴安全区，SafeArea、
+    // 玻璃层隔离与 z 序都由官方组件负责；底部 8dp 的浮动间隙由 BottomNavigationSlot
+    // 补。这里只把宽度收敛到 400dp——桌面与平板不把胶囊拉成整行。
+    // 绝不能给外层加背景：一旦铺底就是全宽矩形，胶囊会连玻璃一起失去透明与折射。
+    return Center(
       key: const ValueKey('workspace-bottom-navigation'),
-      alignment: Alignment.topCenter,
+      heightFactor: 1,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: GlassTabBar.bottom(
@@ -1985,10 +2073,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
           // 纯色底上读不出高度，只会沿胶囊外沿铺出一圈略暗的矩形底板——底部导航
           // 外部背框就是它。玻璃本体（模糊、饱和度、折射、厚度、边缘高光）完全
           // 由预设提供，去掉的只有外部投影。
-          settings: (dark
-                  ? LiquidGlassSettings.ios26Dark
-                  : LiquidGlassSettings.ios26Light)
-              .copyWith(shadow: const <BoxShadow>[], shadowElevation: 0),
+          settings: dark
+              ? LiquidGlassSettings.ios26Dark
+              : LiquidGlassSettings.ios26Light,
           // A lifted lens instead of the default luminance-inverted pill: the
           // indicator should read as a piece of glass raised above the bar, not
           // as a hole punched through it. The light value is a cool white rather
@@ -2038,10 +2125,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
         Icon(icon, size: 20, color: color),
         if (label != null)
           ExcludeSemantics(
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 0, height: 0),
-            ),
+            child: Text(label, style: const TextStyle(fontSize: 0, height: 0)),
           ),
       ],
     ),

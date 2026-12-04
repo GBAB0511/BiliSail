@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -7,18 +9,19 @@ import '../../core/presentation/motion_preferences.dart';
 import '../../core/presentation/workspace_activity.dart';
 import 'featured_navigation_scope.dart';
 
-/// 底部导航的滚动联动容器：负责“滚动隐藏 / 上滑显示”的判定、显隐动画，以及隐藏
-/// 状态下的交互隔离。
+/// 底部导航的滚动联动判定：只管「内容怎样滚动」，不参与导航的定位与绘制。
 ///
-/// 容器只改变导航自身的位置与可见性，不参与导航内部的玻璃绘制；`navigationHeight`
-/// 是工作区为导航预留的高度，滚动过程中保持恒定，只在显隐切换时变化一次。
+/// 导航本身由 `GlassScaffold.bottomBar` 槽位承载（见 [BottomNavigationSlot]），
+/// 与官方 README 的 `GlassScaffold(bottomBar: GlassTabBar.bottom(...))` 结构一致。
+/// 两个组件之间只有一条契约：[visibility]。本组件根据滚动方向改写它，槽位据此
+/// 播放显隐动画；不通过 context 互相查找，避免页面层级变化时耦合失效。
 class BottomNavigationScrollRegion extends StatefulWidget {
   const BottomNavigationScrollRegion({
     super.key,
     required this.destination,
-    required this.navigation,
-    required this.navigationHeight,
+    required this.hasNavigation,
     required this.keyboardOpen,
+    required this.visibility,
     required this.frameBuilder,
     required this.child,
     this.manualToggle = false,
@@ -26,9 +29,14 @@ class BottomNavigationScrollRegion extends StatefulWidget {
   });
 
   final Object destination;
-  final Widget? navigation;
-  final double navigationHeight;
+
+  /// 当前页面是否应该有底部导航。播放、个人页等使用自有导航的页面为 false。
+  final bool hasNavigation;
   final bool keyboardOpen;
+
+  /// 由本组件写入、由 [BottomNavigationSlot] 读取的可见性。生命周期归调用方。
+  final ValueNotifier<bool> visibility;
+
   final Widget Function(
     BuildContext context,
     Widget body,
@@ -67,13 +75,13 @@ class _BottomNavigationScrollRegionState
   Duration? _lastWheelInput;
 
   bool get _usesFeaturedNavigation =>
-      widget.navigation != null && widget.manualToggle;
+      widget.hasNavigation && widget.manualToggle;
 
   /// 只有“活跃页面 + 有导航 + 键盘未弹出 + 非手动模式”时才允许滚动改可见性。
   /// 失活页面仍在树上（可能处于 Offstage），其滚动通知不能影响自己的导航状态。
   bool get _reactsToScrolling =>
       _active &&
-      widget.navigation != null &&
+      widget.hasNavigation &&
       !widget.keyboardOpen &&
       !widget.manualToggle;
 
@@ -87,20 +95,29 @@ class _BottomNavigationScrollRegionState
   @override
   void didUpdateWidget(BottomNavigationScrollRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.visibility != oldWidget.visibility) {
+      widget.visibility.value = _visible;
+    }
     // 三种情况必须回到初始态：
     // 1. destination 变化——换页后上一页的累计滚动量与隐藏状态都不再适用；
-    // 2. navigation 为 null——导航被移除（如播放页隐藏底部导航），回收状态，
-    //    这样它重新出现时不会沿用隐藏状态；
+    // 2. 导航被移除——回收状态，这样它重新出现时不会沿用隐藏状态；
     // 3. 键盘开合——可用高度变化会让滚动位置跳变，累计量必须清零，否则关闭键盘后
     //    残留的 _dragTravel/_wheelTravel 会参与下一次显隐判定。
     //
     // manualToggle 只在 isFeatured 页面为 true，而 isFeatured 由 location 推导，
     // 因此它变化时 destination 必然也变化，已由第一条覆盖，不重复判断。
     if (widget.destination != oldWidget.destination ||
-        widget.navigation == null ||
+        !widget.hasNavigation ||
         widget.keyboardOpen != oldWidget.keyboardOpen) {
       _reset();
     }
+  }
+
+  @override
+  void dispose() {
+    // 只取消自己排队的回调，不 dispose 调用方持有的 notifier。
+    _scheduleVersion++;
+    super.dispose();
   }
 
   /// 回到“导航可见 + 无待处理显隐 + 无累计滚动量”。
@@ -117,6 +134,27 @@ class _BottomNavigationScrollRegionState
     _lastWheelInput = null;
     _scheduleVersion++;
     _updateScheduled = false;
+    _publish();
+  }
+
+  /// 把状态写给槽位。值相同就不通知，避免外壳重建时产生空动画。
+  ///
+  /// `_reset()` 会在 `didChangeDependencies` / `didUpdateWidget` 里触发，两者都在
+  /// 构建阶段；此时直接改 notifier 会让槽位的 `ValueListenableBuilder` 在构建中
+  /// setState。构建阶段一律推迟到帧末，非构建阶段（滚动回调、手动显隐）立即生效。
+  void _publish() {
+    if (widget.visibility.value == _visible) return;
+    final binding = WidgetsBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      binding.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (widget.visibility.value != _visible) {
+          widget.visibility.value = _visible;
+        }
+      });
+      return;
+    }
+    widget.visibility.value = _visible;
   }
 
   bool _onScroll(ScrollNotification notification) {
@@ -127,8 +165,8 @@ class _BottomNavigationScrollRegionState
       if (notification.dragDetails != null) _dragTravel = 0;
     } else {
       final dy = switch (notification) {
-        ScrollUpdateNotification(:final dragDetails) => dragDetails?.delta.dy,
-        OverscrollNotification(:final dragDetails) => dragDetails?.delta.dy,
+        ScrollUpdateNotification(:final scrollDelta) => scrollDelta,
+        OverscrollNotification(:final overscroll) => overscroll,
         _ => null,
       };
       if (dy != null && dy.isFinite && dy != 0) {
@@ -140,8 +178,7 @@ class _BottomNavigationScrollRegionState
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
-    if (!_reactsToScrolling ||
-        event is! PointerScrollEvent ||
+    if (event is! PointerScrollEvent ||
         (event.kind != PointerDeviceKind.mouse &&
             event.kind != PointerDeviceKind.trackpad) ||
         // 带修饰键的滚轮属于缩放/换轴等其它意图，不参与导航显隐。
@@ -152,9 +189,8 @@ class _BottomNavigationScrollRegionState
           LogicalKeyboardKey.controlRight,
           LogicalKeyboardKey.metaLeft,
           LogicalKeyboardKey.metaRight,
-          LogicalKeyboardKey.shiftLeft,
-          LogicalKeyboardKey.shiftRight,
-        ])) {
+        ]) ||
+        !_reactsToScrolling) {
       return;
     }
     final delta = event.scrollDelta;
@@ -201,6 +237,7 @@ class _BottomNavigationScrollRegionState
       _pendingVisibility = null;
       if (pending != null && pending != _visible) {
         setState(() => _visible = pending);
+        _publish();
       }
     });
     // addPostFrameCallback 本身不请求新帧，指针信号可能不在绘制流程内。
@@ -213,13 +250,12 @@ class _BottomNavigationScrollRegionState
   void _setFeaturedNavigationVisible(bool visible) {
     if (_active && _usesFeaturedNavigation && _visible != visible) {
       setState(() => _visible = visible);
+      _publish();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final navigation = widget.navigation;
-    final showBar = navigation != null && _visible && !widget.keyboardOpen;
     final content = FeaturedNavigationScope(
       navigation: _usesFeaturedNavigation
           ? (
@@ -235,43 +271,46 @@ class _BottomNavigationScrollRegionState
         child: Listener(onPointerSignal: _onPointerSignal, child: widget.child),
       ),
     );
-    final body = Stack(
-      fit: StackFit.expand,
-      children: [
-        // 显隐切换时一次性改变视口高度；动画过程中只有导航自身在移动。
-        Padding(
-          padding: EdgeInsets.only(
-            bottom: showBar ? widget.navigationHeight : 0,
-          ),
-          child: content,
-        ),
-        if (navigation != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: widget.navigationHeight,
-            // 滑出时裁掉溢出部分，避免导航在预留区之外留下可见残影。
-            child: ClipRect(
-              child: _animatedNavigation(context, navigation, visible: showBar),
-            ),
-          ),
-      ],
-    );
     return widget.frameBuilder(
       context,
-      body,
+      content,
       _usesFeaturedNavigation && !_visible,
     );
   }
+}
 
-  Widget _animatedNavigation(
-    BuildContext context,
-    Widget navigation, {
-    required bool visible,
-  }) {
-    final animate =
-        _active && !widget.keyboardOpen && !shouldReduceMotion(context);
+/// `GlassScaffold.bottomBar` 槽位的包装：显隐动画与隐藏态交互隔离。
+///
+/// 定位、SafeArea、玻璃层隔离与 z 序全部由 [GlassScaffold] 负责，这里只做两件事：
+/// 1. 按 [visible] 把导航沿纵向滑出/滑入，隐藏时停掉内部 Ticker 并断开焦点、
+///    语义与命中测试；
+/// 2. 在底部补出浮动间隙——胶囊本体（44dp）与屏幕底边之间的 8dp，与显隐前一致。
+class BottomNavigationSlot extends StatelessWidget {
+  const BottomNavigationSlot({
+    super.key,
+    required this.visibility,
+    required this.keyboardOpen,
+    required this.floatingGap,
+    required this.child,
+  });
+
+  /// 由 [BottomNavigationScrollRegion] 写入的可见性。
+  final ValueListenable<bool> visibility;
+  final bool keyboardOpen;
+
+  /// 胶囊下沿与槽位底边之间的距离。槽位本身贴住安全区底边。
+  final double floatingGap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: visibility,
+    builder: (context, visible, _) => _buildSlot(context, visible),
+  );
+
+  Widget _buildSlot(BuildContext context, bool visible) {
+    final active = WorkspaceActivity.isActive(context);
+    final animate = active && !keyboardOpen && !shouldReduceMotion(context);
     final target = visible ? 1.0 : 0.0;
     // begin 与 end 都取 target：首帧不需要补间，目标变化时
     // TweenAnimationBuilder 会把动画起点改成当前进度再走向新目标，因此快速连续
@@ -282,16 +321,16 @@ class _BottomNavigationScrollRegionState
       curve: Curves.easeOutCubic,
       child: TickerMode(
         // 隐藏期间停掉导航内部的动画（指示器弹簧、发光），但仍保持子树挂载，
-        // 这样重新显示时不会重建播放器之外的交互状态。
-        enabled: _active && visible,
-        child: RepaintBoundary(child: navigation),
+        // 这样重新显示时不会重建交互状态。
+        enabled: active && visible,
+        child: RepaintBoundary(child: child),
       ),
       builder: (context, value, child) {
         // 关闭动画（失活、键盘弹出、减少动态效果）时直接用目标值，避免残留中间帧。
         final progress = animate ? value : target;
         // 插值端点就是 0/1，动画完成时 value 精确等于 end，所以这里用精确比较是
         // 安全的；用 0.99/0.01 之类的区间反而会在动画尾段提前放开点击。
-        final interactive = _active && visible && progress == 1;
+        final interactive = active && visible && progress == 1;
         return Offstage(
           offstage: progress == 0,
           child: ExcludeFocus(
@@ -302,7 +341,10 @@ class _BottomNavigationScrollRegionState
                 ignoring: !interactive,
                 child: FractionalTranslation(
                   translation: Offset(0, 1 - progress),
-                  child: child,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: floatingGap),
+                    child: child,
+                  ),
                 ),
               ),
             ),
