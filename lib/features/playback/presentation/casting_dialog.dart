@@ -7,6 +7,7 @@ import '../../../shared/ui/app_dialog.dart';
 import '../application/casting_controller.dart';
 import '../application/playback_session.dart';
 import '../domain/casting.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 Future<void> showCastingDialog(BuildContext context, PlaybackSession session) =>
     showAppDialog<void>(
@@ -56,7 +57,7 @@ class _CastingHostState extends ConsumerState<_CastingHost> {
   @override
   Widget build(BuildContext context) => switch (_controller) {
     final controller? => CastingDialog(controller: controller),
-    null => AlertDialog(
+    null => AppAlertDialog(
       title: const Text('投屏'),
       content: const Text('当前内容暂不支持投屏'),
       actions: [

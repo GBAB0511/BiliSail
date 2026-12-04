@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_dialog.dart';
+import 'app_glass_menu.dart';
 import '../../domain/user.dart';
 import '../../features/video/application/video_author_controller.dart';
 import '../../features/video/domain/video_author_repository.dart';
+import 'app_alert_dialog.dart';
 
 /// Shares follow writes and their uncertainty handling across user surfaces.
 final class UserFollowButton extends ConsumerWidget {
@@ -64,21 +68,27 @@ final class UserFollowButton extends ConsumerWidget {
         }
       }
 
-      const menuItems = [
-        PopupMenuItem(value: 'groups', child: Text('设置分组')),
-        PopupMenuItem(value: 'unfollow', child: Text('取消关注')),
-      ];
-      button = iconOnly
-          ? PopupMenuButton<String>(
-              tooltip: '关注操作',
-              enabled: enabled,
-              position: PopupMenuPosition.under,
-              onSelected: onSelected,
-              itemBuilder: (_) => menuItems,
-              child: _avatarIcon(context, state, Icons.check),
-            )
-          : Builder(
-              builder: (context) => Tooltip(
+      final menu = AppGlassMenu(
+        semanticLabel: '关注操作',
+        menuWidth: 180,
+        items: [
+          GlassMenuItem(
+            title: '设置分组',
+            enabled: enabled,
+            onTap: () => onSelected('groups'),
+          ),
+          GlassMenuItem(
+            title: '取消关注',
+            enabled: enabled,
+            onTap: () => onSelected('unfollow'),
+          ),
+        ],
+        triggerBuilder: (context, toggle) => iconOnly
+            ? GestureDetector(
+                onTap: enabled ? toggle : null,
+                child: _avatarIcon(context, state, Icons.check),
+              )
+            : Tooltip(
                 message: '关注操作',
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
@@ -91,30 +101,7 @@ final class UserFollowButton extends ConsumerWidget {
                         ? MaterialTapTargetSize.shrinkWrap
                         : MaterialTapTargetSize.padded,
                   ),
-                  onPressed: enabled
-                      ? () async {
-                          final button =
-                              context.findRenderObject() as RenderBox;
-                          final overlay =
-                              Overlay.of(context).context.findRenderObject()
-                                  as RenderBox;
-                          final origin = button.localToGlobal(
-                            Offset(0, button.size.height),
-                            ancestor: overlay,
-                          );
-                          final action = await showMenu<String>(
-                            context: context,
-                            position: RelativeRect.fromRect(
-                              origin & Size(button.size.width, 0),
-                              Offset.zero & overlay.size,
-                            ),
-                            items: menuItems,
-                          );
-                          if (action != null && context.mounted) {
-                            onSelected(action);
-                          }
-                        }
-                      : null,
+                  onPressed: enabled ? toggle : null,
                   icon: state.busy
                       ? const SizedBox.square(
                           dimension: 14,
@@ -124,7 +111,8 @@ final class UserFollowButton extends ConsumerWidget {
                   label: Text(state.busy ? '处理中' : '已关注'),
                 ),
               ),
-            );
+      );
+      button = menu;
     } else {
       final onPressed = state.busy || state.loading
           ? null
@@ -268,9 +256,8 @@ final class _FollowGroupsDialog extends ConsumerWidget {
     final state = ref.watch(provider);
     final controller = ref.read(provider.notifier);
     final groups = state.groups;
-    return AlertDialog(
+    return AppAlertDialog(
       title: const Text('设置分组'),
-      scrollable: true,
       content: SizedBox(
         width: 320,
         child: Column(

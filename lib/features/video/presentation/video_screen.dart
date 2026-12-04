@@ -60,6 +60,7 @@ import '../application/watch_later_queue_registry.dart';
 import '../application/watch_later_queue_playback.dart';
 import '../../playback/application/playback_session.dart';
 import '../../../shared/ui/bili_icons.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 typedef VideoPlayerBuilder = Widget Function(
   BuildContext context,
@@ -876,7 +877,9 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
 
   bool _descriptionExpanded(BuildContext? context, {required bool below}) =>
       _descriptionExpandedOverride ??
-      (below && PlaybackSplitLayout.hasRoomForDescription(context));
+      // 信息区堆叠在画面下方（手机）或位于侧边栏时自己可滚动，简介默认展开；
+      // 只有画面下方的分栏摘要条需要按剩余空间决定是否默认收起。
+      (!below || PlaybackSplitLayout.hasRoomForDescription(context));
 
   void _toggleVideoDetails(int tab, bool showInfo) {
     final context = _infoKey.currentContext;
@@ -1236,7 +1239,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     if (queue == null || !WorkspaceActivity.isActive(context)) return;
     final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('关闭播放列表？'),
         content: const Text('关闭后，当前视频将按普通视频播放。'),
         actions: [

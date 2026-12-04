@@ -12,8 +12,10 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 68;
+  static const _snapshotVersion = 70;
   static const _firstDouyinSnapshotVersion = 62;
+  // 后台播放默认值在这一版从开启改为关闭，旧快照按下一条迁移规则改写。
+  static const _backgroundPlaybackOffSnapshotVersion = 70;
 
   SqliteSettingsRepository(
     this.database, {
@@ -78,11 +80,21 @@ class SqliteSettingsRepository implements SettingsRepository {
       return value is List ? value.whereType<String>().toList() : fallback;
     }
 
+    // 迁移都在原始版本号上判断：写入新版本号后，后续条件不能再被跳过。
+    final snapshotVersion = integer('schemaVersion', 0);
     // Version 62 was the first snapshot version exclusive to builds with
     // Douyin Sans. Keep HarmonyOS Sans choices saved by those builds.
-    if (integer('schemaVersion', 0) < _firstDouyinSnapshotVersion &&
+    if (snapshotVersion < _firstDouyinSnapshotVersion &&
         decoded['font'] == AppFontPreference.harmonyOsSans.name) {
       decoded['font'] = AppFontPreference.douyinSans.name;
+      decoded['schemaVersion'] = _snapshotVersion;
+      await database.writeSetting(_snapshotKey, jsonEncode(decoded));
+    }
+    // 后台播放曾长期默认开启，旧快照几乎都写着 true，与「默认关闭」冲突。
+    // 旧快照一次性按关闭处理；用户重新开启后以新版本号保存，不再被改写。
+    if (snapshotVersion < _backgroundPlaybackOffSnapshotVersion &&
+        decoded.containsKey('backgroundPlayback')) {
+      decoded['backgroundPlayback'] = false;
       decoded['schemaVersion'] = _snapshotVersion;
       await database.writeSetting(_snapshotKey, jsonEncode(decoded));
     }
@@ -169,6 +181,12 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['theme'])
               .firstOrNull ??
           AppThemePreference.system,
+      // Snapshots saved before this setting existed keep the full material.
+      glassIntensity:
+          GlassIntensityPreference.values
+              .where((item) => item.name == decoded['glassIntensity'])
+              .firstOrNull ??
+          GlassIntensityPreference.full,
       orientation:
           AppOrientationPreference.values
               .where((item) => item.name == decoded['orientation'])
@@ -198,7 +216,7 @@ class SqliteSettingsRepository implements SettingsRepository {
           : defaultDanmakuFontScale,
       autoPlay: boolean('autoPlay', true),
       featuredAutoPlay: boolean('featuredAutoPlay', true),
-      backgroundPlayback: boolean('backgroundPlayback', true),
+      backgroundPlayback: boolean('backgroundPlayback', false),
       defaultShowComments: boolean('defaultShowComments', false),
       autoCollapsePlaybackSidebar: boolean(
         'autoCollapsePlaybackSidebar',
@@ -440,6 +458,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'wheelScrollDurationMultiplier': value.wheelScrollDurationMultiplier,
         'shortcuts': value.shortcuts.toJson(),
         'theme': value.theme.name,
+        'glassIntensity': value.glassIntensity.name,
         'orientation': value.orientation.name,
         'font': value.font.name,
         'interfaceScalePercent': value.interfaceScale.percent,

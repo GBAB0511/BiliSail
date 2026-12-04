@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/workspace_activity.dart';
-import 'scroll_floating_actions.dart';
 import 'scroll_collapsing_header.dart';
+import 'scroll_top_scope.dart';
 
 /// Checks pagination after layout as well as when scrolling toward the end.
 /// Keep a distinct key and PageStorageKey for each independently retained list.
@@ -16,8 +16,6 @@ final class PagedScrollViewport extends StatefulWidget {
     required this.contentVersion,
     required this.onLoadMore,
     required this.builder,
-    this.onRefresh,
-    this.refreshTooltip = '刷新列表',
     this.keepScrollOffset = true,
   });
 
@@ -26,8 +24,6 @@ final class PagedScrollViewport extends StatefulWidget {
   final Object contentVersion;
   final Future<void> Function() onLoadMore;
   final Widget Function(ScrollController controller) builder;
-  final Future<void> Function()? onRefresh;
-  final String refreshTooltip;
 
   /// Query replacement can opt out of restoring offsets from a previous list.
   final bool keepScrollOffset;
@@ -44,8 +40,7 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
   bool _checkScheduled = false;
   bool _forceCheck = false;
   bool _requestPending = false;
-  final _showTop = ValueNotifier(false);
-  final _refreshing = ValueNotifier(false);
+  ScrollTopState? _scrollTop;
   (Object, double, double)? _lastRequestLayout;
 
   @override
@@ -72,6 +67,7 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _scrollTop = ScrollTopScope.readOf(context);
     _syncActivity();
   }
 
@@ -83,7 +79,12 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
     );
     if (active != _active) {
       _active = active;
-      if (active) _scheduleCheck(force: true);
+      if (active) {
+        _scheduleCheck(force: true);
+      } else {
+        // 被切走的页面不能继续占用底部导航的回到顶部按钮。
+        _publishTop(false);
+      }
     }
   }
 
@@ -107,8 +108,16 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
   void _updateTopVisibility() {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
-    final show = position.pixels > position.minScrollExtent + 0.5;
-    if (mounted) _showTop.value = show;
+    final show =
+        position.pixels > position.minScrollExtent + 0.5 &&
+        widget.active &&
+        WorkspaceActivity.isVisible(context);
+    if (mounted) _publishTop(show);
+  }
+
+  /// 同一个控制器既是登记 id，也是回顶动作，页面重建不会丢失归属。
+  void _publishTop(bool show) {
+    _scrollTop?.update(_scrollController, show);
   }
 
   void _checkForMore({required bool force}) {
@@ -175,76 +184,28 @@ final class _PagedScrollViewportState extends State<PagedScrollViewport> {
     return false;
   }
 
-  Future<void> _refresh() async {
-    final refresh = widget.onRefresh;
-    if (refresh == null) return;
-    if (_scrollController.hasClients) {
-      _scrollController.jumpTo(_scrollController.position.minScrollExtent);
-    }
-    // The button carries its own progress; the list shows none, so a pull and a
-    // tap cannot display two loading indicators at once.
-    _refreshing.value = true;
-    try {
-      await refresh();
-    } finally {
-      _refreshing.value = false;
-    }
-  }
-
-  void _toTop() {
-    if (!_scrollController.hasClients) return;
-    unawaited(
-      _scrollController.animateTo(
-        _scrollController.position.minScrollExtent,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
+  @override
+  Widget build(BuildContext context) {
+    _syncActivity();
+    return TickerMode(
+      enabled: _active,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMetrics,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: widget.builder(_scrollController),
+        ),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    _syncActivity();
-    return Stack(
-      children: [
-        TickerMode(
-          enabled: _active,
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: _onMetrics,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: widget.builder(_scrollController),
-            ),
-          ),
-        ),
-        if (widget.onRefresh != null)
-          Positioned(
-            right: 20,
-            bottom: 20,
-            child: ValueListenableBuilder(
-              valueListenable: _showTop,
-              builder: (context, showTop, _) => ValueListenableBuilder(
-                valueListenable: _refreshing,
-                builder: (context, refreshing, _) => ScrollFloatingActions(
-                  refreshTooltip: widget.refreshTooltip,
-                  onRefresh: _refresh,
-                  onToTop: showTop ? _toTop : null,
-                  busy: refreshing,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  @override
   void dispose() {
+    _scrollTop?.release(_scrollController);
+    _scrollTop = null;
     _scrollController
       ..removeListener(_updateTopVisibility)
       ..dispose();
-    _showTop.dispose();
-    _refreshing.dispose();
     super.dispose();
   }
 }

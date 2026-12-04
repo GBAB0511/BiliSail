@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bili_player/bili_player.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/ui/app_cover_image.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/featured_paging_scope.dart';
 import '../../../shared/ui/playback_page_commands.dart';
 import '../../../shared/ui/playback_sidebar_toggle.dart';
@@ -191,80 +194,91 @@ class AudioPlaybackView extends StatelessWidget {
                         ),
                     ],
                     menus: [
-                      PopupMenuButton<double>(
-                        tooltip: '播放速度',
-                        enabled: ready,
-                        onSelected: (rate) => unawaited(session.setRate(rate)),
-                        itemBuilder: (_) => [
+                      AppGlassMenu(
+                        menuWidth: 160,
+                        semanticLabel: '播放速度',
+                        items: [
                           for (final rate in session.playbackRates)
-                            CheckedPopupMenuItem(
-                              value: rate,
-                              checked: snapshot.rate == rate,
-                              child: Text('${rate}x'),
+                            glassMenuChoice(
+                              context,
+                              title: '${rate}x',
+                              selected: snapshot.rate == rate,
+                              onTap: () => unawaited(session.setRate(rate)),
                             ),
                         ],
-                        child:
+                        triggerBuilder: (context, toggle) =>
                             bounds.maxWidth < 380 ||
                                 MediaQuery.textScalerOf(context).scale(14) > 18
-                            ? const SizedBox.square(
+                            ? SizedBox.square(
                                 dimension: 48,
-                                child: Icon(Icons.speed_rounded),
-                              )
-                            : Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 12,
+                                child: IconButton(
+                                  onPressed: ready ? toggle : null,
+                                  tooltip: '播放速度',
+                                  icon: const Icon(Icons.speed_rounded),
                                 ),
-                                child: Text('${snapshot.rate}x'),
+                              )
+                            : InkWell(
+                                onTap: ready ? toggle : null,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 12,
+                                  ),
+                                  child: Text('${snapshot.rate}x'),
+                                ),
                               ),
                       ),
-                      PopupMenuButton<VoidCallback>(
-                        tooltip: '听视频选项',
-                        onSelected: (action) => action(),
-                        itemBuilder: (_) => [
+                      AppGlassMenu(
+                        menuWidth: 240,
+                        semanticLabel: '听视频选项',
+                        items: [
                           if (session.media case final media?)
                             for (final option in media.audioTracks)
-                              CheckedPopupMenuItem(
-                                checked: media.audioQuality == option.quality,
-                                value: () => unawaited(
+                              glassMenuChoice(
+                                context,
+                                title:
+                                    '音质 ${playbackAudioQualityLabel(option.quality)}',
+                                selected: media.audioQuality == option.quality,
+                                onTap: () => unawaited(
                                   session.changeAudioQuality(option.quality),
-                                ),
-                                child: Text(
-                                  '音质 ${playbackAudioQualityLabel(option.quality)}',
                                 ),
                               ),
                           if (session.subtitleTracks.isNotEmpty) ...[
-                            CheckedPopupMenuItem(
-                              checked: session.selectedSubtitle == -1,
-                              value: () =>
+                            glassMenuChoice(
+                              context,
+                              title: '关闭字幕',
+                              selected: session.selectedSubtitle == -1,
+                              onTap: () =>
                                   unawaited(session.selectSubtitle(-1)),
-                              child: const Text('关闭字幕'),
                             ),
                             for (
                               var i = 0;
                               i < session.subtitleTracks.length;
                               i++
                             )
-                              CheckedPopupMenuItem(
-                                checked: session.selectedSubtitle == i,
-                                value: () =>
+                              glassMenuChoice(
+                                context,
+                                title: session.subtitleTracks[i].label,
+                                selected: session.selectedSubtitle == i,
+                                onTap: () =>
                                     unawaited(session.selectSubtitle(i)),
-                                child: Text(session.subtitleTracks[i].label),
                               ),
                           ],
-                          if (commands != null) ...[
-                            PopupMenuItem(
-                              value: commands?.previousPart,
-                              child: const Text('上一集'),
+                          if (commands case final commands?) ...[
+                            GlassMenuItem(
+                              title: '上一集',
+                              onTap: commands.previousPart,
                             ),
-                            PopupMenuItem(
-                              enabled: commands?.hasNext == true,
-                              value: commands?.nextPart,
-                              child: const Text('下一集'),
+                            GlassMenuItem(
+                              title: '下一集',
+                              enabled: commands.hasNext,
+                              onTap: commands.nextPart,
                             ),
                           ],
-                          PopupMenuItem(
-                            enabled: false,
+                          // 音量条是行内控件而不是选项：给菜单一个固定行高，
+                          // 否则会按默认 44 估算后把滑块压扁。
+                          PreferredSize(
+                            preferredSize: const Size(0, 56),
                             child: SizedBox(
                               width: 220,
                               child: PlaybackSnapshotBuilder(
@@ -296,7 +310,11 @@ class AudioPlaybackView extends StatelessWidget {
                             ),
                           ),
                         ],
-                        icon: const Icon(Icons.more_horiz_rounded),
+                        triggerBuilder: (context, toggle) => IconButton(
+                          onPressed: toggle,
+                          tooltip: '听视频选项',
+                          icon: const Icon(Icons.more_horiz_rounded),
+                        ),
                       ),
                     ],
                     trailing: [

@@ -1,11 +1,15 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/user.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/user_follow_button.dart';
 import '../application/profile_controller.dart';
 import '../domain/profile_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class FollowingDialogLifetime extends ChangeNotifier {
   bool isCancelled = false;
@@ -167,7 +171,7 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
       case 'delete':
         if (selected?.isEditable != true) return;
         final confirmed = await _dialog<bool>(
-          (context) => AlertDialog(
+          (context) => AppAlertDialog(
             title: const Text('删除分组'),
             content: Text('删除“${selected!.name}”？分组中的关注关系会保留。'),
             actions: [
@@ -293,46 +297,77 @@ class _ProfileFollowingToolsState extends ConsumerState<ProfileFollowingTools> {
               ),
             const SizedBox(width: 4),
             if (!blacklist)
-              PopupMenuButton<String>(
-                tooltip: '关注排序',
-                icon: const Icon(Icons.sort),
-                initialValue: order,
-                onSelected: controller.orderFollowing,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: '', child: Text('最近关注')),
-                  PopupMenuItem(value: 'attention', child: Text('最常访问')),
+              AppGlassMenu(
+                semanticLabel: '关注排序',
+                menuWidth: 180,
+                items: [
+                  glassMenuChoice(
+                    context,
+                    title: '最近关注',
+                    selected: order.isEmpty,
+                    onTap: () => controller.orderFollowing(''),
+                  ),
+                  glassMenuChoice(
+                    context,
+                    title: '最常访问',
+                    selected: order == 'attention',
+                    onTap: () => controller.orderFollowing('attention'),
+                  ),
                 ],
+                triggerBuilder: (context, toggle) => IconButton(
+                  onPressed: toggle,
+                  tooltip: '关注排序',
+                  icon: const Icon(Icons.sort),
+                ),
               ),
-            PopupMenuButton<String>(
-              tooltip: '关注管理',
-              enabled: !busy && !uncertain,
-              onSelected: _action,
-              itemBuilder: (_) => [
+            AppGlassMenu(
+              semanticLabel: '关注管理',
+              menuWidth: 200,
+              items: [
                 if (blacklist)
-                  const PopupMenuItem(value: 'addBlocked', child: Text('加入黑名单'))
+                  GlassMenuItem(
+                    title: '加入黑名单',
+                    enabled: !busy && !uncertain,
+                    onTap: () => _action('addBlocked'),
+                  )
                 else ...[
-                  const PopupMenuItem(value: 'create', child: Text('新建分组')),
-                  PopupMenuItem(
-                    value: 'rename',
-                    enabled: editable,
-                    child: const Text('重命名分组'),
+                  GlassMenuItem(
+                    title: '新建分组',
+                    enabled: !busy && !uncertain,
+                    onTap: () => _action('create'),
                   ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    enabled: editable,
-                    child: const Text('删除分组'),
+                  GlassMenuItem(
+                    title: '重命名分组',
+                    enabled: !busy && !uncertain && editable,
+                    onTap: () => _action('rename'),
                   ),
-                  PopupMenuItem(
-                    value: 'sort',
+                  GlassMenuItem(
+                    title: '删除分组',
+                    enabled: !busy && !uncertain && editable,
+                    onTap: () => _action('delete'),
+                  ),
+                  GlassMenuItem(
+                    title: '分组排序',
                     enabled:
+                        !busy &&
+                        !uncertain &&
                         (groups?.where((group) => group.isEditable).length ??
-                            0) >
-                        1,
-                    child: const Text('分组排序'),
+                                0) >
+                            1,
+                    onTap: () => _action('sort'),
                   ),
-                  const PopupMenuItem(value: 'blacklist', child: Text('黑名单管理')),
+                  GlassMenuItem(
+                    title: '黑名单管理',
+                    enabled: !busy && !uncertain,
+                    onTap: () => _action('blacklist'),
+                  ),
                 ],
               ],
+              triggerBuilder: (context, toggle) => IconButton(
+                onPressed: !busy && !uncertain ? toggle : null,
+                tooltip: '关注管理',
+                icon: const Icon(Icons.more_vert),
+              ),
             ),
           ],
         ),
@@ -396,7 +431,7 @@ Future<void> manageProfileUser({
       id: owner,
       generation: before.sessionGeneration,
       lifetime: lifetime,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: Text(entry.title),
         content: UserFollowButton(
           id: target,
@@ -427,7 +462,7 @@ Future<void> manageProfileUser({
       id: owner,
       generation: before.sessionGeneration,
       lifetime: lifetime,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: Text(before.showBlacklist ? '移出黑名单' : '加入黑名单'),
         content: Text('确认${before.showBlacklist ? '将该用户移出' : '将该用户加入'}黑名单？'),
         actions: [
@@ -481,7 +516,7 @@ class _TextDialogState extends State<_TextDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: Text(widget.title),
     content: Form(
       key: _form,
@@ -523,7 +558,7 @@ class _SortDialog extends StatefulWidget {
 class _SortDialogState extends State<_SortDialog> {
   late final _groups = [...widget.groups];
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('分组排序'),
     content: SizedBox(
       width: 320,

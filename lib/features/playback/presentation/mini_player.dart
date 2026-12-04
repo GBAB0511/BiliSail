@@ -4,6 +4,7 @@ import 'package:bili_player/bili_player.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/window_service.dart';
+import '../../../shared/ui/glass_media_button.dart';
 import '../application/playback_session.dart';
 import 'playback_snapshot_builder.dart';
 
@@ -74,17 +75,13 @@ class _MiniPlayerState extends State<MiniPlayer> {
     IconData icon,
     VoidCallback action, {
     bool selected = false,
-  }) => IconButton(
+  }) => GlassMediaButton(
     tooltip: label,
+    icon: icon,
     onPressed: action,
-    isSelected: selected,
-    style: IconButton.styleFrom(
-      foregroundColor: selected ? const Color(0xffff9ab8) : Colors.white,
-      backgroundColor: Colors.black38,
-      minimumSize: const Size(40, 40),
-      padding: const EdgeInsets.all(8),
-    ),
-    icon: Icon(icon, size: 20),
+    size: 40,
+    iconSize: 20,
+    iconColor: selected ? const Color(0xffff9ab8) : Colors.white,
   );
 
   @override
@@ -199,16 +196,22 @@ class _MiniPlayerState extends State<MiniPlayer> {
                                   ),
                                 ),
                               ),
-                              _button(
-                                '还原播放页',
-                                Icons.open_in_full_rounded,
-                                widget.onRestore,
-                              ),
-                              const SizedBox(width: 4),
-                              _button(
-                                '关闭小窗',
-                                Icons.close_rounded,
-                                widget.onClose,
+                              // Entering the full page and closing the window
+                              // are the two ways out of the mini player, so
+                              // they read as one control pair.
+                              GlassMediaButtonGroup(
+                                items: [
+                                  glassMediaItem(
+                                    icon: Icons.open_in_full_rounded,
+                                    label: '还原播放页',
+                                    onTap: widget.onRestore,
+                                  ),
+                                  glassMediaItem(
+                                    icon: Icons.close_rounded,
+                                    label: '关闭小窗',
+                                    onTap: widget.onClose,
+                                  ),
+                                ],
                               ),
                             ],
                           ),

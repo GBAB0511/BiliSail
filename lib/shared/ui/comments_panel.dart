@@ -27,6 +27,7 @@ import 'comment_text_styles.dart';
 import 'comment_actions.dart';
 import 'comment_more_menu.dart';
 import 'comment_mention_dialog.dart';
+import 'glass_media_button.dart';
 import '../../features/comments/domain/comment_composer.dart';
 import '../../features/comments/application/comments_controller.dart';
 import '../../features/comments/domain/comments_repository.dart';
@@ -726,7 +727,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                           ),
                         ),
                         child: expanded
-                            ? _composerToolbar(state, iconStyle)
+                            ? _composerToolbar(state)
                             : const SizedBox.shrink(),
                       ),
                     ),
@@ -740,12 +741,9 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
     },
   );
 
-  Widget _composerToolbar(CommentsState state, ButtonStyle iconStyle) {
+  Widget _composerToolbar(CommentsState state) {
     final theme = Theme.of(context);
     final styles = CommentTextStyles(theme);
-    final toolStyle = iconStyle.copyWith(
-      minimumSize: const WidgetStatePropertyAll(Size.square(40)),
-    );
     final canEdit = state.signedIn && !state.busy && !_pickingImages;
     final replying = state.openRoot != null || state.replyTarget != null;
     final length = _text.text.runes.length;
@@ -758,54 +756,46 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
         length <= 1000 &&
         (_text.text.trim().isNotEmpty || _images.isNotEmpty) &&
         !(replying && _images.isNotEmpty);
-    final tools = Wrap(
-      spacing: 2,
-      children: [
-        IconButton(
-          tooltip: '选择表情',
-          style: toolStyle,
-          iconSize: 18,
-          onPressed: canEdit ? _emotes : null,
-          icon: const Icon(BiliIcons.emoji),
+    // The composer tools are one job — decorate the comment — so they share a
+    // single well instead of five buttons standing shoulder to shoulder.
+    final tools = GlassToolGroup(
+      items: [
+        glassToolItem(
+          icon: BiliIcons.emoji,
+          label: '选择表情',
+          onTap: canEdit ? _emotes : null,
         ),
         if (!replying)
-          IconButton(
-            tooltip: '添加图片（最多9张，每张10MB）',
-            style: toolStyle,
-            iconSize: 18,
-            onPressed: canEdit && _images.length < CommentLocalImage.maxCount
+          glassToolItem(
+            icon: Icons.add_photo_alternate_outlined,
+            label: '添加图片（最多9张，每张10MB）',
+            onTap: canEdit && _images.length < CommentLocalImage.maxCount
                 ? _pickImages
                 : null,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
           ),
-        IconButton(
-          tooltip: '@用户',
-          style: toolStyle,
-          iconSize: 18,
-          onPressed: canEdit ? _mention : null,
-          icon: const Icon(Icons.alternate_email),
+        glassToolItem(
+          icon: Icons.alternate_email,
+          label: '@用户',
+          onTap: canEdit ? _mention : null,
         ),
         if (widget.playbackPosition != null)
-          IconButton(
-            tooltip: '插入当前播放时间',
-            style: toolStyle,
-            iconSize: 18,
-            onPressed: canEdit ? _insertPosition : null,
-            icon: const Icon(Icons.schedule_outlined),
+          glassToolItem(
+            icon: Icons.schedule_outlined,
+            label: '插入当前播放时间',
+            onTap: canEdit ? _insertPosition : null,
           ),
-        IconButton(
-          tooltip: '同步到动态',
-          style: toolStyle,
-          iconSize: 18,
-          isSelected: _syncToDynamic,
-          onPressed: canEdit
+        glassToolItem(
+          icon: Icons.repeat,
+          // A grouped item cannot carry `toggled`, so the state goes in the
+          // name and the colour rather than being announced by nothing.
+          label: _syncToDynamic ? '同步到动态（已开启）' : '同步到动态',
+          color: _syncToDynamic ? theme.colorScheme.primary : null,
+          onTap: canEdit
               ? () {
                   _syncToDynamic = !_syncToDynamic;
                   _draftVersion.value++;
                 }
               : null,
-          icon: const Icon(Icons.repeat),
-          selectedIcon: Icon(Icons.repeat, color: theme.colorScheme.primary),
         ),
       ],
     );

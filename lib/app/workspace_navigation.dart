@@ -76,8 +76,3 @@ bool shouldAnimateChannelSelection(
   );
   return section(from) == section(to);
 }
-
-String settingsFromLocation(Uri source) => Uri(
-  path: '/settings',
-  queryParameters: {'returnTo': source.toString()},
-).toString();

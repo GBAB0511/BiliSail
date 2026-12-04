@@ -6,9 +6,11 @@ import '../../features/comments/application/comment_image_saver.dart';
 import '../../features/comments/application/comments_controller.dart';
 import '../../features/comments/domain/comments_repository.dart';
 import 'app_dialog.dart';
+import 'app_menu.dart';
 import 'app_notice.dart';
 import 'comment_rich_content.dart';
 import 'save_widget_image.dart';
+import 'app_alert_dialog.dart';
 
 enum _Action { copy, save, report, pin, delete }
 
@@ -35,72 +37,37 @@ Future<void> showCommentMoreMenu({
       controller.isCurrentAccount(state.accountScope, state.sessionEpoch);
   final writable = !state.busy && !state.loading && !state.replyLoading;
   final pinLabel = comment.isUpPinned ? '取消置顶' : '置顶';
-  PopupMenuItem<_Action> item(
-    _Action value,
-    IconData icon,
-    String label, {
-    bool enabled = true,
-  }) => PopupMenuItem(
-    value: value,
-    enabled: enabled,
-    child: Row(
-      children: [
-        Icon(
-          icon,
-          size: 18,
-          color: value == _Action.delete && enabled
-              ? Theme.of(context).colorScheme.error
-              : null,
-        ),
-        const SizedBox(width: 12),
-        Flexible(child: Text(label)),
-      ],
-    ),
-  );
-  final selected = await showMenu<_Action>(
+  final actions = <AppMenuAction<_Action>>[
+    (value: _Action.copy, icon: Icons.copy_all_outlined, label: '复制全部'),
+    (value: _Action.save, icon: Icons.save_alt, label: '保存评论'),
+    if (state.signedIn)
+      (value: _Action.report, icon: Icons.flag_outlined, label: '举报'),
+    if (state.isUpper && target.rootId == null)
+      (value: _Action.pin, icon: Icons.vertical_align_top, label: pinLabel),
+    if (state.canDelete(comment))
+      (value: _Action.delete, icon: Icons.delete_outline, label: '删除'),
+  ];
+  final selected = await showAppMenu<_Action>(
     context: anchor,
-    position: RelativeRect.fromRect(
-      origin & box.size,
-      Offset.zero & overlay.size,
-    ),
-    items: [
-      item(
-        _Action.copy,
-        Icons.copy_all_outlined,
-        '复制全部',
-        enabled: comment.message.isNotEmpty,
-      ),
-      item(
-        _Action.save,
-        Icons.save_alt,
-        '保存评论',
-        enabled: ref.read(commentImageSaverProvider) != null,
-      ),
-      if (state.signedIn)
-        item(
-          _Action.report,
-          Icons.flag_outlined,
-          '举报',
-          enabled: writable && !state.uncertain.contains('report:$id'),
-        ),
-      if (state.isUpper && target.rootId == null)
-        item(
-          _Action.pin,
-          Icons.vertical_align_top,
-          pinLabel,
-          enabled: writable,
-        ),
-      if (state.canDelete(comment))
-        item(_Action.delete, Icons.delete_outline, '删除', enabled: writable),
-    ],
+    actions: actions,
+    anchor: origin & box.size,
+    overlaySize: overlay.size,
+    barrierLabel: '评论操作',
+    isDestructive: (value) => value == _Action.delete,
+    isEnabled: (value) => switch (value) {
+      _Action.copy => comment.message.isNotEmpty,
+      _Action.save => ref.read(commentImageSaverProvider) != null,
+      _Action.report => writable && !state.uncertain.contains('report:$id'),
+      _Action.pin => writable,
+      _Action.delete => writable,
+    },
   );
   if (!context.mounted || selected == null || !current()) return;
   Future<bool> confirm(String title, String body) async =>
       await showAppDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppAlertDialog(
           title: Text(title),
-          scrollable: true,
           content: Text(body),
           actions: [
             TextButton(
@@ -203,9 +170,8 @@ class _ReportDialogState extends State<_ReportDialog> {
   Widget build(BuildContext context) {
     final reason = _reason;
     final required = reason == 0 || reason == 22;
-    return AlertDialog(
+    return AppAlertDialog(
       title: const Text('举报评论'),
-      scrollable: true,
       content: SizedBox(
         width: 360,
         child: Column(
@@ -285,9 +251,9 @@ class _SaveCommentDialogState extends ConsumerState<_SaveCommentDialog> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
-    child: AlertDialog(
+    child: AppAlertDialog(
       title: const Text('保存评论'),
-      scrollable: true,
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 496),
       content: SizedBox(
         width: 440,
         child: RepaintBoundary(

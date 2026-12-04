@@ -5,6 +5,7 @@ import '../../../domain/app_failure.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../application/download_controller.dart';
 import '../domain/public_download_storage.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 Future<bool> chooseDownloadDestination(
   BuildContext context,
@@ -113,10 +114,11 @@ final class _DownloadDestinationDialogState
     final directory = listing?.directory;
     return PopScope(
       canPop: !_busy,
-      child: AlertDialog(
+      child: AppAlertDialog(
         icon: Icon(Icons.folder_open_rounded, color: colors.primary),
         title: const Text('选择下载文件夹'),
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        constraints: const BoxConstraints(minWidth: 280, maxWidth: 496),
         content: SizedBox(
           width: 440,
           height: (MediaQuery.sizeOf(context).height * 0.55).clamp(160, 460),

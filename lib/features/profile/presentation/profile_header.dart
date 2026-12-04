@@ -1,5 +1,8 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuDivider, GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/retained_tab_view.dart';
 
@@ -372,64 +375,58 @@ class _ProfileHeaderState extends State<ProfileHeader> {
                             onPressed: onShowDetails,
                             icon: const Icon(Icons.info_outline, size: 20),
                           ),
-                          PopupMenuButton<String>(
+                          AppGlassMenu(
                             key: const ValueKey('profile-more'),
-                            tooltip: '主页更多操作',
-                            onSelected: (value) => switch (value) {
-                              'uid' => onCopyUid?.call(),
-                              'link' => onCopyLink?.call(),
-                              'web' => onOpenWebsite?.call(),
-                              'refresh' => onRefresh?.call(),
-                              'block' => widget.onBlock?.call(),
-                              'report' => widget.onReport?.call(),
-                              _ => null,
-                            },
-                            itemBuilder: (_) => [
+                            semanticLabel: '主页更多操作',
+                            menuWidth: 220,
+                            items: [
                               if (!isSelf) ...[
-                                PopupMenuItem(
-                                  value: 'block',
+                                GlassMenuItem(
+                                  title: widget.blockBusy
+                                      ? '正在读取黑名单状态…'
+                                      : widget.blocked == true
+                                      ? '移出黑名单'
+                                      : widget.blocked == false
+                                      ? '加入黑名单'
+                                      : '刷新黑名单状态',
                                   enabled:
                                       widget.onBlock != null &&
                                       !widget.blockBusy,
-                                  child: Text(
-                                    widget.blockBusy
-                                        ? '正在读取黑名单状态…'
-                                        : widget.blocked == true
-                                        ? '移出黑名单'
-                                        : widget.blocked == false
-                                        ? '加入黑名单'
-                                        : '刷新黑名单状态',
-                                  ),
+                                  onTap: widget.onBlock ?? () {},
                                 ),
-                                PopupMenuItem(
-                                  value: 'report',
+                                GlassMenuItem(
+                                  title: '举报',
                                   enabled: widget.onReport != null,
-                                  child: const Text('举报'),
+                                  onTap: widget.onReport ?? () {},
                                 ),
-                                const PopupMenuDivider(),
+                                const GlassMenuDivider(),
                               ],
-                              PopupMenuItem(
-                                value: 'uid',
+                              GlassMenuItem(
+                                title: '复制 UID',
                                 enabled: onCopyUid != null,
-                                child: const Text('复制 UID'),
+                                onTap: onCopyUid ?? () {},
                               ),
-                              PopupMenuItem(
-                                value: 'link',
+                              GlassMenuItem(
+                                title: '复制主页链接',
                                 enabled: onCopyLink != null,
-                                child: const Text('复制主页链接'),
+                                onTap: onCopyLink ?? () {},
                               ),
-                              PopupMenuItem(
-                                value: 'web',
+                              GlassMenuItem(
+                                title: '在浏览器打开',
                                 enabled: onOpenWebsite != null,
-                                child: const Text('在浏览器打开'),
+                                onTap: onOpenWebsite ?? () {},
                               ),
-                              PopupMenuItem(
-                                value: 'refresh',
+                              GlassMenuItem(
+                                title: '刷新主页',
                                 enabled: onRefresh != null,
-                                child: const Text('刷新主页'),
+                                onTap: onRefresh ?? () {},
                               ),
                             ],
-                            icon: const Icon(Icons.more_horiz),
+                            triggerBuilder: (context, toggle) => IconButton(
+                              onPressed: toggle,
+                              tooltip: '主页更多操作',
+                              icon: const Icon(Icons.more_horiz),
+                            ),
                           ),
                         ],
                       ),

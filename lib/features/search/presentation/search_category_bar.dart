@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide SearchController;
 
+import '../../../shared/ui/edge_fade.dart';
 import '../../../shared/ui/paging_tab_strip.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
 import '../application/search_controller.dart';
@@ -22,57 +23,61 @@ final class SearchCategoryBar extends ConsumerWidget {
     final colors = theme.colorScheme;
     return SizedBox(
       height: 58,
-      child: ScrollConfiguration(
-        behavior: const SmoothScrollBehavior(horizontalMouseWheel: true)
-            .copyWith(
-              dragDevices: {
-                ...const SmoothScrollBehavior().dragDevices,
-                PointerDeviceKind.mouse,
-              },
-            ),
-        child: SingleChildScrollView(
-          key: const ValueKey('search-category-strip'),
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: PagingTabStrip(
-            tabs: SearchCategory.values,
-            value: selected,
-            itemKey: (category) => ValueKey('search-category-${category.name}'),
-            onSelected: ref
-                .read(searchControllerProvider.notifier)
-                .selectCategory,
-            buttonStyle: TextButton.styleFrom(
-              minimumSize: const Size(48, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              textStyle: theme.textTheme.labelLarge,
-            ),
-            unselectedColor: colors.onSurfaceVariant,
-            labelBuilder: (context, category) => Row(
-              spacing: 5,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(category.label),
-                if (counts[category] case final total?)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: category == selected
-                          ? colors.primaryContainer
-                          : colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      child: Text(
-                        total > 99 ? '99+' : '$total',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: category == selected
-                              ? colors.onPrimaryContainer
-                              : colors.onSurfaceVariant,
+      // 分类多到放不下时右边缘渐隐，提示还能横向滑动。
+      child: EdgeFade(
+        child: ScrollConfiguration(
+          behavior: const SmoothScrollBehavior(horizontalMouseWheel: true)
+              .copyWith(
+                dragDevices: {
+                  ...const SmoothScrollBehavior().dragDevices,
+                  PointerDeviceKind.mouse,
+                },
+              ),
+          child: SingleChildScrollView(
+            key: const ValueKey('search-category-strip'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: PagingTabStrip(
+              tabs: SearchCategory.values,
+              value: selected,
+              itemKey: (category) =>
+                  ValueKey('search-category-${category.name}'),
+              onSelected: ref
+                  .read(searchControllerProvider.notifier)
+                  .selectCategory,
+              buttonStyle: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                textStyle: theme.textTheme.labelLarge,
+              ),
+              unselectedColor: colors.onSurfaceVariant,
+              labelBuilder: (context, category) => Row(
+                spacing: 5,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(category.label),
+                  if (counts[category] case final total?)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: category == selected
+                            ? colors.primaryContainer
+                            : colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        child: Text(
+                          total > 99 ? '99+' : '$total',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: category == selected
+                                ? colors.onPrimaryContainer
+                                : colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

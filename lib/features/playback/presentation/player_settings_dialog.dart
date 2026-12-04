@@ -165,6 +165,19 @@ class _PlayerSettingsDialogState extends ConsumerState<_PlayerSettingsDialog> {
                           s.featuredAutoPlay,
                           (c, v) => c.copyWith(featuredAutoPlay: v),
                         ),
+                        // 只在移动端提供：桌面窗口没有「切到后台」这回事。
+                        if (defaultTargetPlatform == TargetPlatform.android ||
+                            defaultTargetPlatform == TargetPlatform.iOS)
+                          SwitchListTile(
+                            title: const Text('后台播放'),
+                            subtitle: const Text(
+                              '默认关闭。开启后切到后台继续播放，关闭时自动暂停，回到前台需手动继续。',
+                            ),
+                            value: s.backgroundPlayback,
+                            onChanged: (v) => unawaited(
+                              _update((c) => c.copyWith(backgroundPlayback: v)),
+                            ),
+                          ),
                         SwitchListTile(
                           title: const Text('自动跳过官方片头／片尾'),
                           subtitle: const Text(

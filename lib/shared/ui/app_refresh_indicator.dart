@@ -343,17 +343,17 @@ final class _PullScrollBehavior extends ScrollBehavior {
 
   @override
   Widget buildOverscrollIndicator(
-      BuildContext context,
-      Widget child,
-      ScrollableDetails details,
-      ) => _ambient.buildOverscrollIndicator(context, child, details);
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => _ambient.buildOverscrollIndicator(context, child, details);
 
   @override
   Widget buildScrollbar(
-      BuildContext context,
-      Widget child,
-      ScrollableDetails details,
-      ) => _ambient.buildScrollbar(context, child, details);
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => _ambient.buildScrollbar(context, child, details);
 
   @override
   Set<PointerDeviceKind> get dragDevices => _ambient.dragDevices;
@@ -428,9 +428,9 @@ final class _PullScrollPhysics extends ClampingScrollPhysics {
 
   @override
   Simulation? createBallisticSimulation(
-      ScrollMetrics position,
-      double velocity,
-      ) {
+    ScrollMetrics position,
+    double velocity,
+  ) {
     final hold = holdDistance();
     if (hold != null && position.pixels < position.minScrollExtent) {
       // 刷新中：弹到 hold 间隙而非顶部，保持头部可见。
@@ -472,7 +472,11 @@ const double _strokeArmed = 1.5;
 
 /// 刷新态列表停留的间隙：正好一个圆加一行标签，胶囊就是往回收成这个高度。
 const double _refreshGap =
-    _gaugeTopPad + _pullDiameter + _gaugeLabelGap + _gaugeLabelHeight + _gaugeBottomPad;
+    _gaugeTopPad +
+    _pullDiameter +
+    _gaugeLabelGap +
+    _gaugeLabelHeight +
+    _gaugeBottomPad;
 
 /// 刷新态沿圆周追跑的灯带配色。固定色值而非主题色：多色跑马灯需要一个可
 /// 辨识的色相序列，取主题色只会退化成单色渐变，浅深主题下这组中间调都清晰。
@@ -520,10 +524,10 @@ double _lerp(double from, double to, double t) => from + (to - from) * t;
     trigger * 1.25,
   );
   return (
-  width: width,
-  height: height,
-  top: _gaugeTopPad,
-  labelTop: _gaugeTopPad + height + _gaugeLabelGap,
+    width: width,
+    height: height,
+    top: _gaugeTopPad,
+    labelTop: _gaugeTopPad + height + _gaugeLabelGap,
   );
 }
 
@@ -699,8 +703,8 @@ final class _RefreshRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RefreshRingPainter oldDelegate) =>
       oldDelegate.refreshing != refreshing ||
-          oldDelegate.failed != failed ||
-          oldDelegate.triggerDistance != triggerDistance ||
-          oldDelegate.releasePull != releasePull ||
-          oldDelegate.labelStyle != labelStyle;
+      oldDelegate.failed != failed ||
+      oldDelegate.triggerDistance != triggerDistance ||
+      oldDelegate.releasePull != releasePull ||
+      oldDelegate.labelStyle != labelStyle;
 }

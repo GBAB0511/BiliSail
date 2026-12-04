@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../application/log_export_controller.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class LogExportButton extends ConsumerWidget {
   const LogExportButton({super.key, this.compact = false});
@@ -25,7 +26,7 @@ final class LogExportButton extends ConsumerWidget {
             } else if (result.value case final path?) {
               await showAppDialog<void>(
                 context: context,
-                builder: (context) => AlertDialog(
+                builder: (context) => AppAlertDialog(
                   title: const Text('日志已导出'),
                   content: SingleChildScrollView(
                     child: SelectableText('压缩包已保存到：\n$path'),

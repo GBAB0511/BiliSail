@@ -5,6 +5,7 @@ import '../../../domain/request_cancellation.dart';
 import '../application/profile_report_controller.dart';
 import '../domain/profile_report.dart';
 import '../domain/profile_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 class ProfileReportDialog extends ConsumerStatefulWidget {
   const ProfileReportDialog({
@@ -48,10 +49,11 @@ class _ProfileReportDialogState extends ConsumerState<ProfileReportDialog> {
   Widget build(BuildContext context) {
     final state = ref.watch(profileReportControllerProvider(widget.profile.id));
     final theme = Theme.of(context);
-    return AlertDialog(
+    return AppAlertDialog(
       key: const ValueKey('profile-report-dialog'),
       insetPadding: const EdgeInsets.all(16),
       title: const Text('举报 UP 主'),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 496),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(

@@ -48,6 +48,7 @@ import '../application/favorite_playback_queue.dart';
 import '../application/watch_later_removal_controller.dart';
 import '../domain/home_channel.dart';
 import '../domain/home_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class HomeContent extends ConsumerStatefulWidget {
   const HomeContent({
@@ -240,7 +241,6 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
             feed.pageError == null,
         contentVersion: feed,
         onLoadMore: controller.loadMore,
-        onRefresh: refresh,
         builder: (scrollController) => AppRefreshIndicator(
           onRefresh: () =>
               refreshOrThrow(refresh, () => ref.read(provider).pageError),
@@ -675,8 +675,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         ref.read(homeRepositoryProvider).accountScope == scope;
     final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
+      builder: (dialogContext) => AppAlertDialog(
         title: const Text('取消订阅'),
         content: Text('确定取消订阅“${entry.title}”吗？'),
         actions: [
@@ -733,8 +732,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
     final label = deleteFolder ? '删除收藏夹' : '取消收藏';
     final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
+      builder: (dialogContext) => AppAlertDialog(
         title: Text(label),
         content: Text(
           deleteFolder

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/physics.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,11 +11,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/input/input_stroke.dart';
 import '../../core/input/shortcut_dispatcher.dart';
 import '../../core/presentation/input_scope.dart';
+import '../../core/presentation/motion_preferences.dart';
 import '../../domain/shortcut_command.dart';
 
 import '../../features/image_viewer/application/image_viewer_controller.dart';
 import '../../features/image_viewer/domain/original_image.dart';
 import 'app_network_image.dart';
+import 'glass_media_button.dart';
 
 Future<void> showImageViewer(
   BuildContext context,
@@ -87,7 +91,18 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   Size _viewport = Size.zero;
   final _pointers = <int>{};
   ({int pointer, int index, Offset position})? _swipeStart;
+  ({Offset position, Duration timeStamp})? _lastMove;
   ({int index, ImageViewerPreview? preview})? _neighbor;
+
+  /// Critically damped settle for paging: response 0.2 s, no overshoot.
+  ///
+  /// A spring rather than a fixed-duration curve so the release velocity is
+  /// carried into the animation and a second gesture can retarget it mid-way.
+  static final _settleSpring = SpringDescription(
+    mass: 1,
+    stiffness: 987,
+    damping: 63,
+  );
 
   @override
   void initState() {
@@ -156,12 +171,52 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
       (_shown == null ||
           _transform.value.getMaxScaleOnAxis() <= _fitScale * 1.001);
 
+  /// Rubber-band transfer: the offset approaches [limit] asymptotically, so a
+  /// drag past the first or last image still answers the finger instead of
+  /// stopping dead, while never travelling a whole page.
+  ///
+  /// Same shape UIKit uses for a scroll view's edge: f(d) = d·c / (1 + d·c/L).
+  double _resist(double distance, double limit) {
+    if (limit <= 0 || distance <= 0) return 0;
+    final scaled = distance * .55;
+    return scaled / (1 + scaled / limit);
+  }
+
+  /// Drag offset for the current page.
+  ///
+  /// Hard-limited to one page: only one neighbour is mounted, so letting the
+  /// page travel further would expose the gap behind it. The edge that needs
+  /// resistance is the first/last image, handled where the neighbour is
+  /// missing rather than here.
+  double _swipeOffset(double dx) {
+    final width = _viewport.width;
+    if (width <= 0) return 0;
+    return dx.clamp(-width, width);
+  }
+
+  /// Horizontal velocity at release, in logical pixels per second.
+  ///
+  /// A stale or missing sample reports zero rather than guessing: a wrong
+  /// velocity throws the spring further than the finger ever travelled.
+  double _releaseVelocity(PointerUpEvent event) {
+    final last = _lastMove;
+    if (last == null) return 0;
+    final elapsed = event.timeStamp - last.timeStamp;
+    if (elapsed <= Duration.zero ||
+        elapsed > const Duration(milliseconds: 120)) {
+      return 0;
+    }
+    return (event.localPosition.dx - last.position.dx) /
+        (elapsed.inMicroseconds / Duration.microsecondsPerSecond);
+  }
+
   void _startSwipe(PointerDownEvent event) {
     _pointers.add(event.pointer);
     // Observe the same pointers as InteractiveViewer without competing with
     // its scale recognizer. A second finger cancels paging until all lift.
     if (_pointers.length > 1) {
       _swipeStart = null;
+      _lastMove = null;
       if (_neighbor != null) unawaited(_settleSwipe(commit: false));
     } else if (event.buttons == kPrimaryButton &&
         _canSwipe &&
@@ -171,6 +226,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
         index: ref.read(imageViewerControllerProvider(widget.request)).index,
         position: event.localPosition,
       );
+      _lastMove = null;
     }
   }
 
@@ -183,9 +239,17 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
             delta.dx.abs() <= delta.dy.abs() * 1.5)) {
       return;
     }
+    if (delta.dx == 0) return;
     final next = start.index + (delta.dx < 0 ? 1 : -1);
-    if (next < 0 || next >= widget.request.images.length || delta.dx == 0) {
-      _slideOffset.value = 0;
+    if (next < 0 || next >= widget.request.images.length) {
+      // Nothing to page to in this direction. Drop whatever neighbour the
+      // opposing drag left behind, then let the page follow with resistance.
+      _evict(_neighbor?.preview?.image);
+      if (_neighbor != null) setState(() => _neighbor = null);
+      final sign = delta.dx.isNegative ? -1.0 : 1.0;
+      _slideOffset.value =
+          sign * _resist(delta.dx.abs(), _viewport.width * .35);
+      _lastMove = (position: event.localPosition, timeStamp: event.timeStamp);
       return;
     }
     if (_neighbor?.index != next) {
@@ -197,7 +261,8 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
         _neighbor = (index: next, preview: controller.cachedPreview(next));
       });
     }
-    _slideOffset.value = delta.dx.clamp(-_viewport.width, _viewport.width);
+    _slideOffset.value = _swipeOffset(delta.dx);
+    _lastMove = (position: event.localPosition, timeStamp: event.timeStamp);
   }
 
   void _endSwipe(PointerUpEvent event) {
@@ -205,42 +270,62 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
     final start = _swipeStart;
     if (start == null || start.pointer != event.pointer) return;
     _swipeStart = null;
+    final velocity = _releaseVelocity(event);
     final delta = event.localPosition - start.position;
     final threshold = (_viewport.width * .15).clamp(48.0, 100.0);
+    // A flick counts even when it never crossed the distance threshold: the
+    // finger asked to leave, and holding the page reads as a dropped input.
+    // It only counts in the direction the page was already travelling, so
+    // flicking back at release cancels instead of paging.
+    final flick = velocity.abs() > 900 && velocity.sign == delta.dx.sign;
     final commit =
         _canSwipe &&
         _neighbor?.index == start.index + (delta.dx < 0 ? 1 : -1) &&
-        delta.dx.abs() >= threshold &&
+        (delta.dx.abs() >= threshold || flick) &&
         delta.dx.abs() > delta.dy.abs() * 1.5;
-    unawaited(_settleSwipe(commit: commit));
+    unawaited(_settleSwipe(commit: commit, velocity: velocity));
   }
 
   void _cancelSwipe(PointerCancelEvent event) {
     _pointers.remove(event.pointer);
     if (_swipeStart?.pointer != event.pointer) return;
     _swipeStart = null;
+    _lastMove = null;
     unawaited(_settleSwipe(commit: false));
   }
 
-  Future<void> _settleSwipe({required bool commit}) async {
-    final neighbor = _neighbor;
-    if (neighbor == null) return;
-    final target = commit ? _slideOffset.value.sign * _viewport.width : 0.0;
-    try {
-      await _slideOffset
-          .animateTo(
-            target,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-          )
-          .orCancel;
-    } on TickerCanceled {
+  Future<void> _settleSwipe({required bool commit, double velocity = 0}) async {
+    final width = _viewport.width;
+    if (width <= 0) {
+      _resetSwipe();
       return;
     }
+    final target = commit
+        ? (_slideOffset.value.isNegative ? -width : width)
+        : 0.0;
+    // At rest: a spring from a value to itself still mounts a ticker for a
+    // frame, which shows up as a flicker on the page edge.
+    final settled = (_slideOffset.value - target).abs() < .5 && velocity == 0;
+    if (shouldReduceMotion(context) || settled) {
+      _slideOffset.value = target;
+    } else {
+      // Clamp the handoff: a spring driven by an unbounded flick overshoots the
+      // page edge and briefly exposes the gap behind it.
+      final simulation = SpringSimulation(
+        _settleSpring,
+        _slideOffset.value,
+        target,
+        velocity.clamp(-2000.0, 2000.0),
+      );
+      try {
+        await _slideOffset.animateWith(simulation).orCancel;
+      } on TickerCanceled {
+        return;
+      }
+    }
     if (!mounted) return;
-    final selected = commit && _canSwipe;
+    final neighbor = _neighbor;
+    final selected = commit && neighbor != null && _canSwipe;
     _resetSwipe(evictNeighbor: !selected);
     if (selected) {
       unawaited(
@@ -256,6 +341,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
 
   void _resetSwipe({bool evictNeighbor = true}) {
     _swipeStart = null;
+    _lastMove = null;
     _slideOffset.value = 0;
     if (evictNeighbor) _evict(_neighbor?.preview?.image);
     if (_neighbor != null) setState(() => _neighbor = null);
@@ -290,23 +376,27 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
   }
 
   Widget _button(String tooltip, IconData icon, VoidCallback? action) =>
-      IconButton(
+      GlassMediaButton(
         tooltip: tooltip,
+        icon: icon,
+        iconColor: action == null ? Colors.white38 : Colors.white,
         onPressed: action,
-        icon: Icon(icon, size: 20),
-        color: Colors.white,
-        disabledColor: Colors.white38,
       );
 
+  /// A cluster of related viewer controls sharing one glass pill.
+  ///
+  /// Grouping already existed here; only the surface was a flat dark plate.
+  /// The GestureDetector swallows taps so pressing a control never also
+  /// triggers the fullscreen "tap to dismiss" behind it.
   Widget _group(List<Widget> children) => GestureDetector(
     excludeFromSemantics: true,
     onTap: () {},
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xdd202020),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    child: GlassButtonGroup(
+      borderRadius: 12,
+      useOwnLayer: true,
+      quality: GlassQuality.minimal,
+      settings: glassMediaChromeSettings(context),
+      children: children,
     ),
   );
 
@@ -691,10 +781,12 @@ class _ImageViewerState extends ConsumerState<ImageViewer>
                 Positioned(
                   top: safePadding.top + 8,
                   right: safePadding.right + 8,
-                  child: IconButton(
+                  child: GlassMediaButton(
                     tooltip: '关闭图片',
+                    icon: Icons.close,
+                    size: 44,
+                    iconSize: 22,
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
                   ),
                 ),
                 if (state.exportMessage != null ||

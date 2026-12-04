@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/presentation/history_back_region.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/storyboard_thumbnail.dart';
 
 import '../domain/playback_timeline.dart';
@@ -269,49 +272,38 @@ class _PlaybackTimelineBarState extends State<PlaybackTimelineBar> {
                             bottom: 0,
                             child: SizedBox(
                               width: 24,
-                              child: PopupMenuButton<VideoChapter>(
+                              child: AppGlassMenu(
                                 key: const ValueKey('playback-chapters-menu'),
-                                tooltip: '视频章节',
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(
-                                  Icons.segment,
-                                  color: Colors.white70,
-                                  size: 17,
-                                ),
-                                onOpened: () {
-                                  _hide();
-                                  widget.onMenuChanged?.call(true);
-                                },
-                                onCanceled: () =>
-                                    widget.onMenuChanged?.call(false),
-                                onSelected: (chapter) {
-                                  widget.onMenuChanged?.call(false);
-                                  if (mounted) _seek(chapter.start);
-                                },
-                                itemBuilder: (_) => [
+                                onMenuChanged: widget.onMenuChanged,
+                                semanticLabel: '视频章节',
+                                menuWidth: 260,
+                                items: [
                                   for (final chapter in chapters)
-                                    PopupMenuItem(
-                                      value: chapter,
-                                      child: SizedBox(
-                                        width: 240,
-                                        child: Row(
-                                          children: [
-                                            Text(
-                                              formatPlaybackTime(chapter.start),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                chapter.title,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                    GlassMenuItem(
+                                      title: chapter.title,
+                                      subtitle: formatPlaybackTime(
+                                        chapter.start,
                                       ),
+                                      maxLines: 2,
+                                      onTap: () {
+                                        if (mounted) _seek(chapter.start);
+                                      },
                                     ),
                                 ],
+                                triggerBuilder: (context, toggle) => IconButton(
+                                  onPressed: () {
+                                    // 打开菜单时收起悬停提示，避免提示条压住面板。
+                                    _hide();
+                                    toggle();
+                                  },
+                                  padding: EdgeInsets.zero,
+                                  tooltip: '视频章节',
+                                  icon: const Icon(
+                                    Icons.segment,
+                                    color: Colors.white70,
+                                    size: 17,
+                                  ),
+                                ),
                               ),
                             ),
                           ),

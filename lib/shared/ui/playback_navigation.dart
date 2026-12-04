@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'glass_media_button.dart';
+
 class PlaybackBackButton extends StatelessWidget {
   const PlaybackBackButton({
     super.key,
@@ -13,12 +15,13 @@ class PlaybackBackButton extends StatelessWidget {
   final double? iconSize;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    key: const ValueKey('player-back'),
+  Widget build(BuildContext context) => GlassMediaButton(
+    buttonKey: const ValueKey('player-back'),
     tooltip: '返回',
-    color: color,
+    icon: Icons.arrow_back_rounded,
+    iconColor: color ?? Colors.white,
+    iconSize: iconSize ?? 20,
     onPressed: onPressed,
-    icon: Icon(Icons.arrow_back_rounded, size: iconSize),
   );
 }
 

@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuDivider, GlassMenuItem, GlassModalSheet, GlassSheetDetent;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/presentation/page_back_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/user.dart';
+import '../../../shared/ui/app_glass_menu.dart';
+import '../../../shared/ui/app_menu.dart';
 import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/page_tab_style.dart';
 import '../../../shared/ui/page_toolbar.dart';
@@ -25,6 +31,7 @@ import 'message_center_views.dart';
 import 'message_composer_bar.dart';
 import 'message_rich_text.dart';
 import 'message_reply_sheet.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 class MessagesScreen extends ConsumerStatefulWidget {
   const MessagesScreen({
@@ -795,19 +802,6 @@ class _ConversationRow extends ConsumerWidget {
   final bool selected;
   final VoidCallback onOpen;
 
-  List<PopupMenuEntry<_ConversationAction>> _items() => [
-    PopupMenuItem(
-      value: _ConversationAction.pin,
-      child: Text(entry.pinned ? '取消置顶' : '置顶会话'),
-    ),
-    PopupMenuItem(
-      value: _ConversationAction.mute,
-      child: Text(entry.muted ? '关闭免打扰' : '消息免打扰'),
-    ),
-    const PopupMenuDivider(),
-    const PopupMenuItem(value: _ConversationAction.remove, child: Text('移除会话')),
-  ];
-
   Future<void> _act(
     BuildContext context,
     WidgetRef ref,
@@ -847,7 +841,7 @@ class _ConversationRow extends ConsumerWidget {
       case _ConversationAction.remove:
         final confirm = await showAppDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppAlertDialog(
             title: const Text('移除会话？'),
             content: Text('将“${entry.title}”从会话列表中移除，此操作不会撤回已发送的消息。'),
             actions: [
@@ -879,35 +873,45 @@ class _ConversationRow extends ConsumerWidget {
     );
     final manageable = controller.supportsManagement && entry.canSend;
     final theme = Theme.of(context);
+    List<AppMenuAction<_ConversationAction>> actions() => [
+      (
+        value: _ConversationAction.pin,
+        icon: Icons.push_pin_outlined,
+        label: entry.pinned ? '取消置顶' : '置顶会话',
+      ),
+      (
+        value: _ConversationAction.mute,
+        icon: Icons.notifications_off_outlined,
+        label: entry.muted ? '关闭免打扰' : '消息免打扰',
+      ),
+      (
+        value: _ConversationAction.remove,
+        icon: Icons.delete_outline,
+        label: '移除会话',
+      ),
+    ];
     return GestureDetector(
       onLongPress: !manageable || busy
           ? null
           : () async {
-              final action = await showModalBottomSheet<_ConversationAction>(
+              // 长按用贴合内容高度的玻璃底部菜单，和视频卡片的长按菜单一致。
+              final action = await GlassModalSheet.show<_ConversationAction>(
                 context: context,
-                showDragHandle: true,
-                builder: (context) => SafeArea(
+                detents: const {GlassSheetDetent.fitted},
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                builder: (sheetContext) => SafeArea(
+                  top: false,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        title: Text(entry.pinned ? '取消置顶' : '置顶会话'),
-                        leading: const Icon(Icons.push_pin_outlined),
-                        onTap: () =>
-                            Navigator.pop(context, _ConversationAction.pin),
-                      ),
-                      ListTile(
-                        title: Text(entry.muted ? '关闭免打扰' : '消息免打扰'),
-                        leading: const Icon(Icons.notifications_off_outlined),
-                        onTap: () =>
-                            Navigator.pop(context, _ConversationAction.mute),
-                      ),
-                      ListTile(
-                        title: const Text('移除会话'),
-                        leading: const Icon(Icons.delete_outline),
-                        onTap: () =>
-                            Navigator.pop(context, _ConversationAction.remove),
-                      ),
+                      for (final action in actions())
+                        GlassMenuItem(
+                          title: action.label,
+                          icon: Icon(action.icon, size: 20),
+                          onTap: () =>
+                              Navigator.of(sheetContext).pop(action.value),
+                        ),
                     ],
                   ),
                 ),
@@ -922,13 +926,12 @@ class _ConversationRow extends ConsumerWidget {
               final overlay =
                   Overlay.of(context).context.findRenderObject() as RenderBox;
               final local = overlay.globalToLocal(details.globalPosition);
-              final action = await showMenu<_ConversationAction>(
+              final action = await showAppMenu<_ConversationAction>(
                 context: context,
-                position: RelativeRect.fromSize(
-                  Rect.fromLTWH(local.dx, local.dy, 0, 0),
-                  overlay.size,
-                ),
-                items: _items(),
+                actions: actions(),
+                anchor: Rect.fromLTWH(local.dx, local.dy, 1, 1),
+                overlaySize: overlay.size,
+                barrierLabel: '会话操作',
               );
               if (action != null && context.mounted) {
                 await _act(context, ref, action);
@@ -992,18 +995,44 @@ class _ConversationRow extends ConsumerWidget {
           ),
           trailing: !manageable
               ? null
-              : PopupMenuButton<_ConversationAction>(
+              : AppGlassMenu(
                   key: ValueKey('message-menu-${entry.id}'),
-                  tooltip: '管理会话',
-                  enabled: !busy,
-                  onSelected: (action) => _act(context, ref, action),
-                  itemBuilder: (_) => _items(),
-                  icon: busy
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.more_horiz_rounded),
+                  semanticLabel: '管理会话',
+                  menuWidth: 180,
+                  items: [
+                    GlassMenuItem(
+                      title: entry.pinned ? '取消置顶' : '置顶会话',
+                      enabled: !busy,
+                      onTap: () => unawaited(
+                        _act(context, ref, _ConversationAction.pin),
+                      ),
+                    ),
+                    GlassMenuItem(
+                      title: entry.muted ? '关闭免打扰' : '消息免打扰',
+                      enabled: !busy,
+                      onTap: () => unawaited(
+                        _act(context, ref, _ConversationAction.mute),
+                      ),
+                    ),
+                    const GlassMenuDivider(),
+                    GlassMenuItem(
+                      title: '移除会话',
+                      enabled: !busy,
+                      onTap: () => unawaited(
+                        _act(context, ref, _ConversationAction.remove),
+                      ),
+                    ),
+                  ],
+                  triggerBuilder: (context, toggle) => IconButton(
+                    onPressed: busy ? null : toggle,
+                    tooltip: '管理会话',
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.more_horiz_rounded),
+                  ),
                 ),
           onTap: onOpen,
         ),

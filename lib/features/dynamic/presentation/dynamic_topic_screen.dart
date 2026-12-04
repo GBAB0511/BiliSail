@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +13,7 @@ import '../../../shared/ui/network_avatar.dart';
 import '../../../shared/ui/playback_navigation.dart';
 import '../../../shared/ui/dynamic_compose_dialog.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_refresh_indicator.dart';
 import '../../../shared/ui/content_section_tabs.dart';
@@ -19,6 +24,7 @@ import '../../../shared/ui/sliver_dynamic_post_list.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/video_card.dart';
 import '../application/dynamic_topic_controller.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 class DynamicTopicScreen extends ConsumerWidget {
   const DynamicTopicScreen({
@@ -124,36 +130,39 @@ class DynamicTopicScreen extends ConsumerWidget {
                       : controller.refresh,
                   icon: const Icon(Icons.refresh),
                 ),
-                PopupMenuButton<String>(
-                  tooltip: '话题操作',
-                  onSelected: (value) async {
-                    if (value == 'report') {
-                      await report();
-                    } else if (!signedIn) {
-                      login();
-                    } else {
-                      await controller.toggleFavorite();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'favorite',
+                AppGlassMenu(
+                  semanticLabel: '话题操作',
+                  menuWidth: 180,
+                  items: [
+                    GlassMenuItem(
+                      title: detail?.isFavorite == true ? '取消收藏' : '收藏',
                       enabled:
                           detail != null &&
                           !state.loading &&
                           !state.actionBusy &&
                           !state.favoriteUncertain,
-                      child: Text(detail?.isFavorite == true ? '取消收藏' : '收藏'),
+                      onTap: () {
+                        if (!signedIn) {
+                          login();
+                        } else {
+                          unawaited(controller.toggleFavorite());
+                        }
+                      },
                     ),
-                    PopupMenuItem(
-                      value: 'report',
+                    GlassMenuItem(
+                      title: state.reported ? '已举报' : '举报',
                       enabled:
                           !state.actionBusy &&
                           !state.reportUncertain &&
                           !state.reported,
-                      child: Text(state.reported ? '已举报' : '举报'),
+                      onTap: () => unawaited(report()),
                     ),
                   ],
+                  triggerBuilder: (context, toggle) => IconButton(
+                    onPressed: toggle,
+                    tooltip: '话题操作',
+                    icon: const Icon(Icons.more_vert),
+                  ),
                 ),
               ],
             ),
@@ -172,11 +181,10 @@ class DynamicTopicScreen extends ConsumerWidget {
                 state.error == null,
             onLoadMore: controller.loadMore,
             builder: (scrollController) => AppRefreshIndicator(
-              onRefresh: () =>
-                  refreshOrThrow(
-                    controller.refresh,
-                    () => ref.read(dynamicTopicProvider(id)).error,
-                  ),
+              onRefresh: () => refreshOrThrow(
+                controller.refresh,
+                () => ref.read(dynamicTopicProvider(id)).error,
+              ),
               child: CustomScrollView(
                 key: PageStorageKey('dynamic-topic-$id'),
                 controller: scrollController,
@@ -385,8 +393,9 @@ class _TopicReportDialogState extends State<_TopicReportDialog> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
-    child: AlertDialog(
+    child: AppAlertDialog(
       title: const Text('举报话题'),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 476),
       content: SingleChildScrollView(
         child: SizedBox(
           width: 420,

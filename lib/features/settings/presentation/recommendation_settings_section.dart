@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../domain/recommendation_settings.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_notice.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class RecommendationSettingsSection extends StatefulWidget {
   const RecommendationSettingsSection({
@@ -295,7 +296,7 @@ final class _NumberDialogState extends State<_NumberDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: Text('自定义${widget.title}'),
     content: SizedBox(
       width: 360,
@@ -363,8 +364,9 @@ final class _KeywordDialogState extends State<_KeywordDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: Text(widget.category ? '分区关键词过滤' : '标题关键词过滤'),
+    constraints: const BoxConstraints(minWidth: 280, maxWidth: 496),
     content: SizedBox(
       width: 440,
       child: Form(

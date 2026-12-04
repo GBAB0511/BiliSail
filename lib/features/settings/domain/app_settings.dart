@@ -31,6 +31,9 @@ export '../../../domain/playback_mode.dart';
 
 enum AppThemePreference { system, light, dark }
 
+/// 液态玻璃强度。强度只选择渲染档位，不改变应用主题或导航行为。
+enum GlassIntensityPreference { full, subtle, off }
+
 enum WorkspaceNavigationMode { singlePage, multipleTabs, dualTabs }
 
 enum NavigationBarMode { automatic, bottom, sidebar }
@@ -125,6 +128,7 @@ final class AppSettings {
     this.recommendations = const RecommendationSettings.defaults(),
     this.shortcuts = const ShortcutSettings.defaults(),
     this.theme = AppThemePreference.system,
+    this.glassIntensity = GlassIntensityPreference.full,
     this.orientation = AppOrientationPreference.automatic,
     this.appIcon = AppIconPreference.bilisail,
     this.navigationMode = WorkspaceNavigationMode.dualTabs,
@@ -158,7 +162,7 @@ final class AppSettings {
     this.danmakuSendStyle = (mode: 1, color: 0xffffff, colorful: false),
     this.autoPlay = true,
     this.featuredAutoPlay = true,
-    this.backgroundPlayback = true,
+    this.backgroundPlayback = false,
     this.defaultShowComments = false,
     this.autoCollapsePlaybackSidebar = false,
     this.videoCardHoverPlayback = true,
@@ -263,6 +267,7 @@ final class AppSettings {
     this.playerFullscreenGesture = true,
     this.playerShrinkVideo = true,
   }) : theme = AppThemePreference.system,
+       glassIntensity = GlassIntensityPreference.full,
        appIcon = AppIconPreference.bilisail,
        font = defaultFont,
        interfaceScale = InterfaceScalePreference.automatic,
@@ -281,7 +286,7 @@ final class AppSettings {
        danmakuSendStyle = (mode: 1, color: 0xffffff, colorful: false),
        autoPlay = true,
        featuredAutoPlay = true,
-       backgroundPlayback = true,
+       backgroundPlayback = false,
        defaultShowComments = false,
        autoCollapsePlaybackSidebar = false,
        continuousPlayback = false,
@@ -337,6 +342,7 @@ final class AppSettings {
   final ShortcutSettings shortcuts;
   final RecommendationSettings recommendations;
   final AppThemePreference theme;
+  final GlassIntensityPreference glassIntensity;
   final AppOrientationPreference orientation;
   final AppIconPreference appIcon;
   final WorkspaceNavigationMode navigationMode;
@@ -376,6 +382,8 @@ final class AppSettings {
   final ({int mode, int color, bool colorful}) danmakuSendStyle;
   final bool autoPlay;
   final bool featuredAutoPlay;
+
+  /// 移动端切到后台后是否继续播放。默认关闭，用户明确开启后才保留声音。
   final bool backgroundPlayback;
   final bool defaultShowComments;
   final bool autoCollapsePlaybackSidebar;
@@ -471,6 +479,7 @@ final class AppSettings {
     RecommendationSettings? recommendations,
     ShortcutSettings? shortcuts,
     AppThemePreference? theme,
+    GlassIntensityPreference? glassIntensity,
     AppOrientationPreference? orientation,
     AppIconPreference? appIcon,
     WorkspaceNavigationMode? navigationMode,
@@ -570,6 +579,7 @@ final class AppSettings {
     shortcuts: shortcuts ?? this.shortcuts,
     recommendations: recommendations ?? this.recommendations,
     theme: theme ?? this.theme,
+    glassIntensity: glassIntensity ?? this.glassIntensity,
     orientation: orientation ?? this.orientation,
     appIcon: appIcon ?? this.appIcon,
     navigationMode: navigationMode ?? this.navigationMode,
@@ -744,6 +754,9 @@ final class AppSettings {
         value >= min && value <= maximumPlaybackCacheMiB ? value : fallback;
     final subtitleFamily = family(subtitleSystemFontFamily);
     return copyWith(
+      glassIntensity: GlassIntensityPreference.values.contains(glassIntensity)
+          ? glassIntensity
+          : GlassIntensityPreference.full,
       playbackCache: (
         videoForwardMiB: cacheMiB(
           playbackCache.videoForwardMiB,

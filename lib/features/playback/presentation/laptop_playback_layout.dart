@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/window_brightness_service.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../settings/domain/app_settings.dart';
 import '../application/playback_session.dart';
@@ -626,32 +629,30 @@ class _SecondaryRow extends StatelessWidget {
             SizedBox(
               width: 48,
               height: 44,
-              child: PopupMenuButton<int>(
+              child: AppGlassMenu(
                 key: const ValueKey('fold-subtitles'),
-                tooltip: '字幕',
-                initialValue: session.selectedSubtitle,
-                icon: const Icon(Icons.closed_caption_outlined, size: 22),
-                onOpened: () => onMenuChanged(true),
-                onCanceled: () => onMenuChanged(false),
-                onSelected: (track) {
-                  onMenuChanged(false);
-                  unawaited(session.selectSubtitle(track));
-                },
-                itemBuilder: (_) => [
-                  CheckedPopupMenuItem(
-                    value: -1,
-                    checked: session.selectedSubtitle == -1,
-                    child: const Text('关闭字幕'),
+                onMenuChanged: onMenuChanged,
+                semanticLabel: '字幕',
+                items: [
+                  glassMenuChoice(
+                    context,
+                    title: '关闭字幕',
+                    selected: session.selectedSubtitle == -1,
+                    onTap: () => unawaited(session.selectSubtitle(-1)),
                   ),
                   for (var i = 0; i < session.subtitleTracks.length; i++)
-                    CheckedPopupMenuItem(
-                      value: i,
-                      checked: session.selectedSubtitle == i,
-                      child: Text(
-                        playbackSubtitleLabel(session.subtitleTracks[i]),
-                      ),
+                    glassMenuChoice(
+                      context,
+                      title: playbackSubtitleLabel(session.subtitleTracks[i]),
+                      selected: session.selectedSubtitle == i,
+                      onTap: () => unawaited(session.selectSubtitle(i)),
                     ),
                 ],
+                triggerBuilder: (context, toggle) => IconButton(
+                  onPressed: toggle,
+                  tooltip: '字幕',
+                  icon: const Icon(Icons.closed_caption_outlined, size: 22),
+                ),
               ),
             ),
           if (compose != null)
@@ -665,27 +666,27 @@ class _SecondaryRow extends StatelessWidget {
             SizedBox(
               width: 48,
               height: 44,
-              child: PopupMenuButton<int>(
+              child: AppGlassMenu(
                 key: const ValueKey('fold-chapters'),
-                tooltip: '章节',
-                icon: const Icon(Icons.format_list_bulleted_rounded, size: 22),
-                onOpened: () => onMenuChanged(true),
-                onCanceled: () => onMenuChanged(false),
-                onSelected: (index) {
-                  onMenuChanged(false);
-                  unawaited(session.seek(chapters[index].start));
-                },
-                itemBuilder: (_) => [
+                onMenuChanged: onMenuChanged,
+                semanticLabel: '章节',
+                menuWidth: 240,
+                items: [
                   for (var i = 0; i < chapters.length; i++)
-                    PopupMenuItem(
-                      value: i,
-                      child: Text(
-                        chapters[i].title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    GlassMenuItem(
+                      title: chapters[i].title,
+                      maxLines: 2,
+                      onTap: () => unawaited(session.seek(chapters[i].start)),
                     ),
                 ],
+                triggerBuilder: (context, toggle) => IconButton(
+                  onPressed: toggle,
+                  tooltip: '章节',
+                  icon: const Icon(
+                    Icons.format_list_bulleted_rounded,
+                    size: 22,
+                  ),
+                ),
               ),
             ),
           if (fullScreen)

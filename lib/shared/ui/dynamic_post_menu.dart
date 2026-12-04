@@ -21,6 +21,7 @@ import 'dynamic_post_card.dart';
 import 'dynamic_publish_forms.dart';
 import 'video_card_interaction_scope.dart';
 import 'video_card_menu_sheet.dart';
+import 'app_alert_dialog.dart';
 
 Future<void> showDynamicPostMenu(
   BuildContext context,
@@ -73,7 +74,7 @@ class DynamicPostMenu extends ConsumerWidget {
     Future<bool> confirm(String title, String text) async =>
         await showAppDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppAlertDialog(
             title: Text(title),
             content: SingleChildScrollView(child: Text(text)),
             actions: [
@@ -292,7 +293,7 @@ class DynamicPostMenu extends ConsumerWidget {
                 final visible = ref.read(provider).publicVisible;
                 await showAppDialog<void>(
                   context: context,
-                  builder: (context) => AlertDialog(
+                  builder: (context) => AppAlertDialog(
                     title: const Text('动态公开可见性'),
                     content: SingleChildScrollView(
                       child: Text(
@@ -474,7 +475,7 @@ class _DynamicBlockDialog extends ConsumerWidget {
     final current = repo?.accountScope == scope && repo?.sessionEpoch == epoch;
     return PopScope(
       canPop: !state.busy,
-      child: AlertDialog(
+      child: AppAlertDialog(
         title: const Text('拉黑UP主'),
         content: SingleChildScrollView(
           child: Text(
@@ -723,7 +724,7 @@ Future<void> sharePostToMessage(
       true;
   final confirmed = await showAppDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => AppAlertDialog(
       title: const Text('分享至消息'),
       content: Text(
         needsConfirmation

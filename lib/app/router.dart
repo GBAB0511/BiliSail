@@ -21,7 +21,6 @@ import '../features/downloads/presentation/offline_screen.dart';
 import '../domain/user.dart';
 import '../core/platform/external_links.dart';
 import '../core/platform/window_size_policy.dart';
-import '../core/presentation/page_back_scope.dart';
 import '../features/profile/domain/profile_repository.dart';
 import '../features/messages/application/messages_controller.dart';
 import '../features/messages/presentation/messages_screen.dart';
@@ -147,6 +146,7 @@ GoRouter createBiliRouter({
                     ),
                   ),
             navigationMode: settings.navigationMode,
+            glassIntensity: settings.glassIntensity,
             closeTabOnMiddleClick: settings.closeTabOnMiddleClick,
             closeTabOnRightClick: settings.closeTabOnRightClick,
             closeTabOnDoubleClick: settings.closeTabOnDoubleClick,
@@ -512,9 +512,7 @@ final class _WorkspacePage extends ConsumerWidget {
                 MediaQuery.sizeOf(context).width -
                 MediaQuery.paddingOf(context).horizontal,
           ),
-          onNavigate: (path) => context.go(
-            path == '/settings' ? settingsFromLocation(location) : path,
-          ),
+          onNavigate: (path) => context.go(path),
           onLogin: login,
           contentBuilder: (context, section) =>
               _accountContent(context, section, signedIn, login),
@@ -530,11 +528,6 @@ final class _WorkspacePage extends ConsumerWidget {
       section: WorkspaceRootSection.downloads,
       location: location,
       builder: (context) => _downloadsPage(context),
-    ),
-    settingsBuilder: (context, location) => _rootBranch(
-      section: WorkspaceRootSection.settings,
-      location: location,
-      builder: (context) => _settingsPage(context, location),
     ),
   );
 
@@ -664,49 +657,24 @@ final class _WorkspacePage extends ConsumerWidget {
     ),
   );
 
-  Widget _settingsPage(BuildContext context, Uri uri) {
-    final origin = Uri.tryParse(uri.queryParameters['returnTo'] ?? '');
-    final canReturn =
-        origin != null &&
-        !origin.hasScheme &&
-        !origin.hasAuthority &&
-        const {'/', '/me'}.contains(origin.path);
-    void back() {
-      if (canReturn) context.go(origin.toString());
-    }
-
-    return PageBackHandler(
-      enabled: canReturn,
-      onBack: () {
-        back();
-        return true;
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (canReturn) BackButton(onPressed: back),
-          Expanded(
-            child: SettingsScreen(
-              key: PageStorageKey('settings-${tab.id}'),
-              category: SettingsCategory.fromName(
-                uri.queryParameters['section'],
-              ),
-              onCategoryChanged: (category) => context.go(
-                Uri(
-                  path: '/settings',
-                  queryParameters: {
-                    ...uri.queryParameters,
-                    'tab': tab.id,
-                    'section': category.name,
-                  },
-                ).toString(),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  /// 设置是普通二级页面：压在当前页面上，返回由工作区栈（页头返回键／系统
+  /// 返回）交回入口页，不再用 returnTo 把整页替换成首页。
+  Widget _settingsPage(BuildContext context, Uri uri) => SettingsScreen(
+    key: PageStorageKey('settings-${tab.id}'),
+    // 返回键放进设置页的标题行，外壳因此不再为设置页单独渲染一行返回键。
+    onBack: WorkspacePageNavigation.maybeOf(context)?.back,
+    category: SettingsCategory.fromName(uri.queryParameters['section']),
+    onCategoryChanged: (category) => context.go(
+      Uri(
+        path: '/settings',
+        queryParameters: {
+          ...uri.queryParameters,
+          'tab': tab.id,
+          'section': category.name,
+        },
+      ).toString(),
+    ),
+  );
 
   Widget _downloadsPage(BuildContext context) => DownloadsScreen(
     key: PageStorageKey('downloads-${tab.id}'),
@@ -928,6 +896,8 @@ final class _WorkspacePage extends ConsumerWidget {
                 );
               case '/history':
                 return HistoryScreen(key: PageStorageKey('history-${tab.id}'));
+              case '/settings':
+                return _settingsPage(context, uri);
               default:
                 if (tab.isArticleCollection) {
                   return ArticleCollectionScreen(

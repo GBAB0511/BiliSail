@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../application/listening_sleep_timer.dart';
 import '../application/playback_session.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 Future<void> showPlaybackSleepTimerDialog(
   BuildContext context,
@@ -211,10 +212,9 @@ class _SleepTimerDialogState extends State<_SleepTimerDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     icon: const Icon(Icons.bedtime_outlined),
     title: const Text('定时关闭'),
-    scrollable: true,
     insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     content: SizedBox(
       width: 320,

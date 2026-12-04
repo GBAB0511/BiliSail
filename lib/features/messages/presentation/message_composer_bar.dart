@@ -7,6 +7,7 @@ import '../../../domain/app_failure.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/emoticon_picker_dialog.dart';
+import '../../../shared/ui/glass_media_button.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/message_image_picker.dart';
 import '../application/messages_controller.dart';
@@ -123,20 +124,29 @@ class _MessageComposerBarState extends ConsumerState<MessageComposerBar> {
           if (rich)
             Row(
               children: [
-                IconButton(
-                  tooltip: '私信表情',
-                  onPressed: busy ? null : _emotes,
-                  icon: const Icon(Icons.sentiment_satisfied_alt_outlined),
-                ),
-                IconButton(
-                  tooltip: '选择私信图片',
-                  onPressed: busy ? null : _pickImage,
-                  icon: const Icon(Icons.image_outlined),
+                // Both tools decorate the same draft, so they share one well
+                // rather than standing as two lone icon buttons.
+                GlassToolGroup(
+                  items: [
+                    glassToolItem(
+                      icon: Icons.sentiment_satisfied_alt_outlined,
+                      label: '私信表情',
+                      onTap: busy ? null : _emotes,
+                    ),
+                    glassToolItem(
+                      icon: Icons.image_outlined,
+                      label: '选择私信图片',
+                      onTap: busy ? null : _pickImage,
+                    ),
+                  ],
                 ),
                 if (_picking)
-                  const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  const Padding(
+                    padding: EdgeInsets.only(left: 10),
+                    child: SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
                   ),
               ],
             ),

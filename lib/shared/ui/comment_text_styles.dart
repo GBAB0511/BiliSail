@@ -16,7 +16,13 @@ final class CommentTextStyles {
   Color get _text => _dark ? const Color(0xFFE7E9EB) : const Color(0xFF18191C);
   Color get _secondary =>
       _dark ? const Color(0xFFA2A7AE) : const Color(0xFF61666D);
-  Color get _muted => _dark ? const Color(0xFF757A81) : const Color(0xFF9499A0);
+
+  /// Third text step, read from the theme's caption style so comment metadata
+  /// cannot drift from `BiliTheme` — a second copy of this colour is how the
+  /// 2.6:1 value survived here after the theme stopped using it.
+  Color get _muted =>
+      _small.color ??
+      (_dark ? const Color(0xFF90959D) : const Color(0xFF666D78));
   Color get linkColor =>
       _dark ? const Color(0xFF2C9CC8) : const Color(0xFF008AC5);
   Color get _placeholder =>

@@ -276,25 +276,16 @@ class _CommentRichContentState extends State<CommentRichContent> {
         if (comment.upLiked || comment.upReplied)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                if (comment.upLiked)
-                  Text(
-                    'UP 主觉得很赞',
-                    style: styles.badge.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                if (comment.upReplied)
-                  Text(
-                    'UP 主回复过',
-                    style: styles.badge.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-              ],
+            child: Text(
+              // 两者都有则显示合并文案，否则显示单独文案
+              (comment.upLiked && comment.upReplied)
+                  ? 'UP 主觉得很赞并回复了'
+                  : comment.upLiked
+                  ? 'UP 主觉得很赞'
+                  : 'UP 主回复过',
+              style: styles.badge.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
           ),
       ],

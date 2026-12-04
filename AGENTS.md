@@ -73,6 +73,15 @@
 - 桌面滚轮集中在 `lib/shared/ui/smooth_scroll_behavior.dart`，使用 Flutter `ScrollSpringSimulation`；保留信号仲裁、嵌套边界接管、Shift 换轴、触摸/触控板、减少动画和 PageStorage。阻尼经共享 `SmoothScrollScope` 应用，实际手感需用户在运行构建中确认。
 - `NetworkAvatar` 在首帧加载前保持固定尺寸空白，无 URL/错误时保留后备内容；不要把加载态改成会切换内容的头像。播放页简介/标签折叠与整个信息区显隐是两个状态，修改时保留各自展开和交互语义。
 
+## 视觉与 Liquid Glass
+
+- 全局视觉遵循 [Liquid Glass 设计语言](docs/ui-redesign/liquid-glass-design-language.md)。决策优先序：内容可读性 > 交互与效率 > 视觉协调 > 材质表现 > 装饰细节；玻璃损害可读性、性能或适配时弱化或放弃。具体数值（色阶与对比度下限、六级字号、间距/圆角角色、深度层级、弹簧与手势参数、组件规格）见 [UI 设计规范](docs/ui-redesign/ui-design-spec.md)，新代码按该文取值，不在页面里另造一套数字。
+- 材质集中在交互层：底部／侧边导航、悬浮操作、菜单与 sheet、对话框与通知、播放控件、局部状态标签。视频封面、标题作者播放量、信息流卡片外框、整页背景保持普通 Widget，不用玻璃包裹内容。
+- 材质入口唯一：`lib/app/glass_theme.dart` 的 `GlassIntensityScope`（`full`/`subtle`/`off` 三档）。不在页面内另建 `GlassTheme`／`GlassThemeData`，不把模糊、色调、高光数值抄进业务代码；新样式先查库预设。
+- 复用现有封装 `GlassMediaButton`／`GlassToolGroup`（`lib/shared/ui/glass_media_button.dart`）、`AppGlassMenu`、`app_alert_dialog`、`app_notice`，不复制第二套玻璃样式。
+- 控制同屏玻璃层与 `BackdropFilter` 数量，滚动列表内不逐项加玻璃；不覆盖视频 surface 与高频刷新区域。三档强度、深浅主题、减少动画、大字体都必须可用，`off` 档不得出现空洞块。
+- 底部导航与浮层须检查残影、闪烁、裁剪错误和背景错位；构建通过不等于材质观感通过，需在运行构建上确认。
+
 ## API 与凭据
 
 - 按 [API 方案](docs/api-design.md) 接入端点：登记 profile、host/method、鉴权、签名、响应格式、分页与重试规则。

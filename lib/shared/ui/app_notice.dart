@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shows one transient notice above the app's routes without blocking input.
@@ -46,6 +47,7 @@ class _AppNoticeHostState extends State<AppNoticeHost> {
   Widget build(BuildContext context) {
     final message = _message;
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -61,26 +63,30 @@ class _AppNoticeHostState extends State<AppNoticeHost> {
                   minimum: const EdgeInsets.all(16),
                   child: Align(
                     alignment: const Alignment(0, .35),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Material(
-                        color: theme.colorScheme.inverseSurface.withValues(
-                          alpha: .95,
-                        ),
-                        elevation: 4,
-                        shadowColor: Colors.black26,
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 320),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
+                    // A notice is transient chrome over whatever the user is
+                    // looking at, so it floats as glass instead of dropping an
+                    // opaque toast on top of the page.
+                    child: GlassContainer(
+                      useOwnLayer: true,
+                      shape: const LiquidRoundedSuperellipse(borderRadius: 18),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      settings:
+                          (isDark
+                                  ? LiquidGlassSettings.ios26Dark
+                                  : LiquidGlassSettings.ios26Light)
+                              .copyWith(frostOpacity: 1),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 320),
+                        child: Semantics(
+                          liveRegion: true,
                           child: Text(
                             message,
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onInverseSurface,
+                              color: theme.colorScheme.onSurface,
                               fontSize: 13,
                               height: 1.4,
                             ),

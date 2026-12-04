@@ -41,13 +41,11 @@ final class WorkspaceTab {
   bool get isMessages => location.path == '/messages';
   bool get isDownloads => location.path == '/downloads';
   bool get isSettings => location.path == '/settings';
+
+  /// 一级入口：可被固定标签承载、参与底栏切换。设置是从「我的」等页面进入的
+  /// 二级页面，跟观看历史一样压在自己的页面上，返回时回到入口页。
   bool get isRoot =>
-      isBrowse ||
-      isFeatured ||
-      isAccount ||
-      isMessages ||
-      isDownloads ||
-      isSettings;
+      isBrowse || isFeatured || isAccount || isMessages || isDownloads;
 
   String get title {
     if (isFeatured || isStory) return '精选';

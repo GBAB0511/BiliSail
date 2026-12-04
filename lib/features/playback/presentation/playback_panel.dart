@@ -8,6 +8,7 @@ import 'package:bili_danmaku/bili_danmaku.dart';
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,6 +31,7 @@ import '../../../shared/ui/content_link_scope.dart';
 import '../../../domain/content_link.dart';
 import '../../../shared/ui/width_layout_builder.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/danmaku_composer_draft.dart';
 import '../../../shared/ui/player_controls_menu_scope.dart';
 import '../../../shared/ui/smooth_scroll_behavior.dart';
@@ -57,7 +59,6 @@ import 'audio_playback_view.dart';
 import 'listening_sleep_timer_button.dart';
 import 'playback_timeline_bar.dart';
 import 'laptop_playback_layout.dart';
-import 'fold_state_badge.dart';
 import 'playback_snapshot_builder.dart';
 import 'live_stream_menu.dart';
 import 'live_stream_picker.dart';
@@ -66,6 +67,8 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/shortcut_hint.dart';
 import '../../settings/domain/shortcut_settings.dart';
+
+import '../../../shared/ui/glass_media_button.dart';
 
 class PlaybackPanel extends ConsumerStatefulWidget {
   const PlaybackPanel({
@@ -1802,7 +1805,8 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
         !widget.controlsVisible.value ||
         _pressedPointers.isNotEmpty ||
         _hoveredControlRegions.isNotEmpty ||
-        // PopupMenuButton must stay mounted until its route returns a selection.
+        // An open control menu keeps its trigger reachable, so the chrome has to
+        // stay visible until the overlay closes.
         _openControlsMenus > 0 ||
         _controlEditorFocused ||
         (!_dynamicControls && _hasError)) {
@@ -2205,18 +2209,9 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
     // The key stays attached in both postures so folding only moves the
     // existing element into the picture zone instead of inflating a new one.
     final picture = KeyedSubtree(key: _pictureSlotKey, child: inlineView);
-    var content = _folded && crease != null
+    final content = _folded && crease != null
         ? _laptopLayout(picture, crease)
         : picture;
-    // Stays on screen for as long as the player is live, so any screenshot of a
-    // fold report carries the panel and hinge angle the platform claimed.
-    content = Stack(
-      fit: StackFit.expand,
-      children: [
-        content,
-        const Positioned.fill(child: FoldStateBadge()),
-      ],
-    );
     if (widget.danmakuComposerBuilder == null) return content;
     return CommandTargetScope<Object>(
       scope: CommandScope.playback,
@@ -2370,18 +2365,13 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
         onToggleVideoOverlays: final toggle?,
       ) =>
         MergeSemantics(
-          child: Semantics(
-            toggled: showVideoOverlays,
-            child: IconButton(
-              tooltip: showVideoOverlays ? '隐藏视频信息和互动按钮' : '显示视频信息和互动按钮',
-              onPressed: toggle,
-              icon: Icon(
-                showVideoOverlays
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 20,
-              ),
-            ),
+          child: GlassMediaButton(
+            tooltip: showVideoOverlays ? '隐藏视频信息和互动按钮' : '显示视频信息和互动按钮',
+            semanticsToggled: showVideoOverlays,
+            icon: showVideoOverlays
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            onPressed: toggle,
           ),
         ),
       _ => null,
@@ -2456,42 +2446,45 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                               actions != null &&
                               (workspaceNavigationOverride ??
                                   actions.showInPlayer);
-                          return Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (restoreFeaturedBottomNavigation != null ||
-                                  showNavigation ||
-                                  (widget.fullScreen &&
-                                      Theme.of(context).platform ==
-                                          TargetPlatform.iOS))
-                                PlaybackBackButton(
-                                  onPressed:
-                                      restoreFeaturedBottomNavigation ??
-                                      (widget.fullScreen
-                                          ? _toggleFullScreen
-                                          : actions == null
-                                          ? null
-                                          : () => widget.onNavigate(
-                                              actions.onBack,
-                                            )),
-                                ),
-                              if (showNavigation)
-                                IconButton(
-                                  key: const ValueKey('player-home'),
-                                  tooltip: '回到主页',
-                                  onPressed: () =>
-                                      widget.onNavigate(actions.onHome),
-                                  icon: const Icon(Icons.home_outlined),
-                                ),
-                              if (onOpenDetails != null)
-                                IconButton(
-                                  tooltip: '进入视频详情',
-                                  onPressed: () =>
-                                      widget.onNavigate(onOpenDetails),
-                                  icon: const Icon(Icons.article_outlined),
-                                ),
-                            ],
-                          );
+                          // The listening header shows the same three
+                          // destinations as the video toolbar's navigation
+                          // group, so it has to share one pill as well: three
+                          // touching circles read as three unrelated switches.
+                          final navigationItems = <GlassButtonGroupItem>[
+                            if (restoreFeaturedBottomNavigation != null ||
+                                showNavigation ||
+                                (widget.fullScreen &&
+                                    Theme.of(context).platform ==
+                                        TargetPlatform.iOS))
+                              glassMediaItem(
+                                icon: Icons.arrow_back_rounded,
+                                label: '返回',
+                                onTap:
+                                    restoreFeaturedBottomNavigation ??
+                                    (widget.fullScreen
+                                        ? _toggleFullScreen
+                                        : actions == null
+                                        ? null
+                                        : () => widget.onNavigate(
+                                            actions.onBack,
+                                          )),
+                              ),
+                            if (showNavigation)
+                              glassMediaItem(
+                                icon: Icons.home_outlined,
+                                label: '回到主页',
+                                onTap: () => widget.onNavigate(actions.onHome),
+                              ),
+                            if (onOpenDetails != null)
+                              glassMediaItem(
+                                icon: Icons.article_outlined,
+                                label: '进入视频详情',
+                                onTap: () => widget.onNavigate(onOpenDetails),
+                              ),
+                          ];
+                          return navigationItems.isEmpty
+                              ? const SizedBox.shrink()
+                              : GlassMediaButtonGroup(items: navigationItems);
                         },
                       ),
                     );
@@ -2878,30 +2871,32 @@ class _PlayerViewState extends State<_PlayerView> with WidgetsBindingObserver {
                                                 ),
                                               ),
                                             ),
-                                            PopupMenuButton<String>(
-                                              tooltip: '播放错误选项',
-                                              icon: const Icon(
-                                                Icons.more_vert,
-                                                color: Colors.white,
-                                              ),
-                                              onSelected: (action) {
-                                                if (action == 'reload') {
-                                                  unawaited(session.retry());
-                                                } else {
-                                                  widget.onFullScreen();
-                                                }
-                                              },
-                                              itemBuilder: (_) => [
-                                                const PopupMenuItem(
-                                                  value: 'reload',
-                                                  child: Text('重新加载'),
+                                            AppGlassMenu(
+                                              menuWidth: 160,
+                                              semanticLabel: '播放错误选项',
+                                              items: [
+                                                GlassMenuItem(
+                                                  title: '重新加载',
+                                                  onTap: () => unawaited(
+                                                    session.retry(),
+                                                  ),
                                                 ),
                                                 if (widget.fullScreen)
-                                                  const PopupMenuItem(
-                                                    value: 'exitFullScreen',
-                                                    child: Text('退出全屏'),
+                                                  GlassMenuItem(
+                                                    title: '退出全屏',
+                                                    onTap: widget.onFullScreen,
                                                   ),
                                               ],
+                                              triggerBuilder:
+                                                  (context, toggle) =>
+                                                      IconButton(
+                                                        onPressed: toggle,
+                                                        tooltip: '播放错误选项',
+                                                        icon: const Icon(
+                                                          Icons.more_vert,
+                                                          color: Colors.white,
+                                                        ),
+                                                      ),
                                             ),
                                           ],
                                         ),
@@ -3691,83 +3686,91 @@ class _ControlBar extends StatelessWidget {
         ),
       ),
     );
-    final fullscreenButton = IconButton(
+    final fullscreenButton = GlassMediaButton(
       tooltip: shortcutHint(
         settings.shortcuts,
         fullScreen ? ShortcutAction.exitFullscreen : ShortcutAction.fullscreen,
         fullScreen ? '退出全屏' : '全屏',
       ),
+      icon: fullScreen ? Icons.fullscreen_exit : BiliIcons.fullscreen,
+      iconSize: 18,
       onPressed: onFullScreen,
-      icon: Icon(
-        fullScreen ? Icons.fullscreen_exit : BiliIcons.fullscreen,
-        size: 18,
-      ),
     );
     final media = session.media;
-    final danmakuButton = IconButton(
+    final danmakuButton = GlassMediaButton(
       tooltip: settings.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
       onPressed: onToggleComments,
-      icon: Icon(
-        BiliIcons.danmaku,
-        size: 20,
-        color: settings.danmakuEnabled
-            ? const Color(0xffff9ab8)
-            : Colors.white54,
-      ),
+      icon: BiliIcons.danmaku,
+      iconColor: settings.danmakuEnabled
+          ? const Color(0xffff9ab8)
+          : Colors.white54,
+      semanticsToggled: settings.danmakuEnabled,
     );
-    final subtitleButton = PopupMenuButton<int>(
-      tooltip: '字幕',
-      initialValue: session.selectedSubtitle,
-      onOpened: () => onMenuChanged(true),
-      onCanceled: () => onMenuChanged(false),
-      onSelected: (track) {
-        onMenuChanged(false);
-        unawaited(session.selectSubtitle(track));
-      },
-      icon: const Icon(Icons.closed_caption_outlined, size: 20),
-      itemBuilder: (_) => [
-        CheckedPopupMenuItem(
-          value: -1,
-          checked: session.selectedSubtitle == -1,
-          child: const Text('关闭字幕'),
+    // The danmaku toggle and the composer entry are the same job, so they
+    // share one pill and leave a single gap for the neighbouring control.
+    GlassButtonGroupItem danmakuToggleItem() => glassMediaItem(
+      icon: BiliIcons.danmaku,
+      label: settings.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
+      color: settings.danmakuEnabled ? const Color(0xffff9ab8) : Colors.white54,
+      onTap: onToggleComments,
+    );
+    final subtitleButton = AppGlassMenu(
+      onMenuChanged: onMenuChanged,
+      semanticLabel: '字幕',
+      items: [
+        glassMenuChoice(
+          context,
+          title: '关闭字幕',
+          selected: session.selectedSubtitle == -1,
+          onTap: () => unawaited(session.selectSubtitle(-1)),
         ),
         for (var i = 0; i < session.subtitleTracks.length; i++)
-          CheckedPopupMenuItem(
-            value: i,
-            checked: session.selectedSubtitle == i,
-            child: Text(playbackSubtitleLabel(session.subtitleTracks[i])),
+          glassMenuChoice(
+            context,
+            title: playbackSubtitleLabel(session.subtitleTracks[i]),
+            selected: session.selectedSubtitle == i,
+            onTap: () => unawaited(session.selectSubtitle(i)),
           ),
       ],
-    );
-    final volumeButton = PopupMenuButton<AudioQualityPreference>(
-      tooltip: '音量',
-      icon: Icon(
-        snapshot.volume <= 0
-            ? Icons.volume_off_outlined
-            : Icons.volume_up_outlined,
-        size: 20,
+      triggerBuilder: (context, toggle) => IconButton(
+        onPressed: toggle,
+        tooltip: '字幕',
+        icon: const Icon(Icons.closed_caption_outlined, size: 20),
       ),
-      itemBuilder: (_) => [
-        _VolumeSliderEntry<AudioQualityPreference>(session: session),
+    );
+    final volumeButton = AppGlassMenu(
+      onMenuChanged: onMenuChanged,
+      semanticLabel: '音量',
+      items: [
+        PreferredSize(
+          preferredSize: const Size(0, _VolumeSlider.height),
+          child: _VolumeSlider(session: session),
+        ),
         if (!session.isLive &&
             media != null &&
             media.audioTracks.isNotEmpty) ...[
-          const PopupMenuDivider(),
-          const PopupMenuItem(enabled: false, child: Text('音质')),
+          const GlassMenuDivider(),
+          const GlassMenuLabel(title: '音质'),
           for (final option in media.audioTracks)
-            CheckedPopupMenuItem(
-              value: option.quality,
-              checked: option.quality == media.audioQuality,
-              child: Text(playbackAudioQualityLabel(option.quality)),
+            glassMenuChoice(
+              context,
+              title: playbackAudioQualityLabel(option.quality),
+              selected: option.quality == media.audioQuality,
+              onTap: () =>
+                  unawaited(session.changeAudioQuality(option.quality)),
             ),
         ],
       ],
-      onOpened: () => onMenuChanged(true),
-      onCanceled: () => onMenuChanged(false),
-      onSelected: (quality) {
-        onMenuChanged(false);
-        unawaited(session.changeAudioQuality(quality));
-      },
+      triggerBuilder: (context, toggle) => IconButton(
+        onPressed: toggle,
+        tooltip: '音量',
+        icon: Icon(
+          snapshot.volume <= 0
+              ? Icons.volume_off_outlined
+              : Icons.volume_up_outlined,
+          size: 20,
+        ),
+      ),
     );
     Widget slot(Widget child, [double width = _ControlsLayout.buttonWidth]) =>
         SizedBox(width: width, height: 40, child: child);
@@ -3798,34 +3801,34 @@ class _ControlBar extends StatelessWidget {
         ),
       if (media != null && !session.isLive && media.qualities.length > 1)
         slot(
-          PopupMenuButton<int>(
-            tooltip: '清晰度',
-            initialValue: media.quality,
-            onOpened: () => onMenuChanged(true),
-            onCanceled: () => onMenuChanged(false),
-            onSelected: (quality) {
-              onMenuChanged(false);
-              unawaited(session.changeQuality(quality));
-            },
-            itemBuilder: (_) => [
+          AppGlassMenu(
+            onMenuChanged: onMenuChanged,
+            menuWidth: 200,
+            semanticLabel: '清晰度',
+            items: [
               for (final quality in media.qualities)
-                PopupMenuItem(
-                  value: quality,
-                  child: Text(
-                    media.qualityLabels[quality] ??
-                        playbackQualityLabel(quality),
-                  ),
+                glassMenuChoice(
+                  context,
+                  title:
+                      media.qualityLabels[quality] ??
+                      playbackQualityLabel(quality),
+                  selected: quality == media.quality,
+                  onTap: () => unawaited(session.changeQuality(quality)),
                 ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Center(
-                child: Text(
-                  media.qualityLabels[media.quality] ??
-                      playbackQualityLabel(media.quality),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Colors.white),
+            // 触发器是当前清晰度文字，沿用原地留白，不改成图标按钮。
+            triggerBuilder: (context, toggle) => InkWell(
+              onTap: toggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Center(
+                  child: Text(
+                    media.qualityLabels[media.quality] ??
+                        playbackQualityLabel(media.quality),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  ),
                 ),
               ),
             ),
@@ -3844,27 +3847,23 @@ class _ControlBar extends StatelessWidget {
       if (session.subtitleTracks.isNotEmpty) slot(subtitleButton),
       if (session.voiceTracks.isNotEmpty)
         slot(
-          PopupMenuButton<String>(
-            tooltip: '语音翻译',
-            initialValue: session.selectedVoice.key,
-            onOpened: () => onMenuChanged(true),
-            onCanceled: () => onMenuChanged(false),
-            onSelected: (key) {
-              onMenuChanged(false);
-              final voice = _voices
-                  .where((voice) => voice.key == key)
-                  .firstOrNull;
-              if (voice != null) unawaited(session.changeVoice(voice));
-            },
-            icon: const Icon(Icons.record_voice_over_outlined, size: 20),
-            itemBuilder: (_) => [
+          AppGlassMenu(
+            onMenuChanged: onMenuChanged,
+            semanticLabel: '语音翻译',
+            items: [
               for (final voice in _voices)
-                CheckedPopupMenuItem(
-                  value: voice.key,
-                  checked: voice.key == session.selectedVoice.key,
-                  child: Text(playbackVoiceLabel(voice)),
+                glassMenuChoice(
+                  context,
+                  title: playbackVoiceLabel(voice),
+                  selected: voice.key == session.selectedVoice.key,
+                  onTap: () => unawaited(session.changeVoice(voice)),
                 ),
             ],
+            triggerBuilder: (context, toggle) => IconButton(
+              onPressed: toggle,
+              tooltip: '语音翻译',
+              icon: const Icon(Icons.record_voice_over_outlined, size: 20),
+            ),
           ),
         ),
       slot(volumeButton),
@@ -3910,16 +3909,22 @@ class _ControlBar extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        if (composer != null)
-                          slot(
-                            IconButton(
-                              tooltip: '发送弹幕',
-                              onPressed: () =>
-                                  unawaited(onOpenComposer(context)),
-                              icon: const Icon(Icons.edit_outlined, size: 20),
-                            ),
+                        slot(
+                          GlassMediaButtonGroup(
+                            items: [
+                              danmakuToggleItem(),
+                              if (composer != null)
+                                glassMediaItem(
+                                  icon: Icons.edit_outlined,
+                                  label: '发送弹幕',
+                                  onTap: () =>
+                                      unawaited(onOpenComposer(context)),
+                                ),
+                            ],
                           ),
-                        slot(danmakuButton),
+                          _ControlsLayout.buttonWidth *
+                              (composer == null ? 1 : 2),
+                        ),
                       ],
                     ),
                   ),
@@ -3963,20 +3968,22 @@ class _ControlBar extends StatelessWidget {
                 slot(_NextButton(session: session, commands: pageCommands)),
               if (!timeAboveRow) timeSlot,
               Expanded(child: _ScrollablePlayerTools(children: qualityAndRate)),
-              slot(danmakuButton),
-              if (composer != null)
-                slot(
-                  IconButton(
-                    tooltip: composeExpanded ? '收起弹幕输入' : '发送弹幕',
-                    onPressed: onToggleComposer,
-                    icon: Icon(
-                      composeExpanded
-                          ? Icons.keyboard_hide
-                          : Icons.edit_outlined,
-                      size: 20,
-                    ),
-                  ),
+              slot(
+                GlassMediaButtonGroup(
+                  items: [
+                    danmakuToggleItem(),
+                    if (composer != null)
+                      glassMediaItem(
+                        icon: composeExpanded
+                            ? Icons.keyboard_hide
+                            : Icons.edit_outlined,
+                        label: composeExpanded ? '收起弹幕输入' : '发送弹幕',
+                        onTap: onToggleComposer,
+                      ),
+                  ],
                 ),
+                _ControlsLayout.buttonWidth * (composer == null ? 1 : 2),
+              ),
               slot(_moreOptions(context)),
               ...trailing,
             ]
@@ -4028,52 +4035,36 @@ class _ControlBar extends StatelessWidget {
     );
   }
 
-  Widget _moreOptions(BuildContext context) => PopupMenuButton<VoidCallback>(
-    tooltip: '更多播放选项',
-    icon: const Icon(Icons.more_horiz, size: 20),
-    onOpened: () => onMenuChanged(true),
-    onCanceled: () => onMenuChanged(false),
-    onSelected: (action) {
-      onMenuChanged(false);
-      action();
-    },
-    itemBuilder: (_) => [
-      _VolumeSliderEntry<VoidCallback>(session: session),
-      const PopupMenuDivider(),
+  Widget _moreOptions(BuildContext context) => AppGlassMenu(
+    onMenuChanged: onMenuChanged,
+    semanticLabel: '更多播放选项',
+    items: [
+      PreferredSize(
+        preferredSize: const Size(0, _VolumeSlider.height),
+        child: _VolumeSlider(session: session),
+      ),
+      const GlassMenuDivider(),
       if (!session.isLive)
-        PopupMenuItem(
-          value: () => unawaited(
+        GlassMenuItem(
+          title: '定时关闭',
+          icon: const Icon(Icons.timer_outlined, size: 20),
+          onTap: () => unawaited(
             showPlaybackSleepTimerDialog(
               context,
               session,
               onMenuChanged: onMenuChanged,
             ),
           ),
-          child: const Row(
-            children: [
-              Icon(Icons.timer_outlined, size: 20),
-              SizedBox(width: 12),
-              Text('定时关闭'),
-            ],
-          ),
         ),
       if (session.canListen)
-        PopupMenuItem(
-          value: () => unawaited(session.setAudioOnly(true)),
-          child: const Row(
-            children: [
-              Icon(Icons.headphones_rounded, size: 20),
-              SizedBox(width: 12),
-              Text('听视频'),
-            ],
-          ),
+        GlassMenuItem(
+          title: '听视频',
+          icon: const Icon(Icons.headphones_rounded, size: 20),
+          onTap: () => unawaited(session.setAudioOnly(true)),
         ),
       if ((session.detail?.parts.length ?? 0) > 1)
         if (pageCommands case final commands?)
-          PopupMenuItem(
-            value: commands.previousPart,
-            child: const Text('上一分 P'),
-          ),
+          GlassMenuItem(title: '上一分 P', onTap: commands.previousPart),
       for (final (tab, title) in const [
         (0, '播放配置'),
         (1, '弹幕配置'),
@@ -4082,14 +4073,12 @@ class _ControlBar extends StatelessWidget {
       ])
         if (!(session.isLive && (tab == 1 || tab == 2 || tab == 3)) &&
             !(session.contentTarget is OfflinePlaybackTarget && tab == 3))
-          PopupMenuItem(
-            value: () => unawaited(onSettings(tab)),
-            child: Text(title),
-          ),
+          GlassMenuItem(title: title, onTap: () => unawaited(onSettings(tab))),
       if (session.media case final media?) ...[
         if (session.isLive)
-          PopupMenuItem(
-            value: () => unawaited(
+          GlassMenuItem(
+            title: '直播流与线路',
+            onTap: () => unawaited(
               showLiveStreamPicker(
                 context,
                 session: session,
@@ -4097,83 +4086,93 @@ class _ControlBar extends StatelessWidget {
                 onMenuChanged: onMenuChanged,
               ),
             ),
-            child: const Text('直播流与线路'),
           ),
         if (session.isLive || media.qualities.length > 1)
-          const PopupMenuDivider(),
+          const GlassMenuDivider(),
         if (session.isLive || media.qualities.length > 1)
           for (final quality in media.qualities)
-            CheckedPopupMenuItem(
-              checked:
+            glassMenuChoice(
+              context,
+              title:
+                  '清晰度 ${media.qualityLabels[quality] ?? playbackQualityLabel(quality)}',
+              selected:
                   quality == media.quality &&
                   (!session.isLive || session.requestedQuality != 0),
-              value: () {
+              onTap: () {
                 if (session.media == media) {
                   unawaited(session.changeQuality(quality));
                 }
               },
-              child: Text(
-                '清晰度 ${media.qualityLabels[quality] ?? playbackQualityLabel(quality)}',
-              ),
             ),
         if (!session.isLive && media.audioTracks.isNotEmpty) ...[
-          const PopupMenuDivider(),
+          const GlassMenuDivider(),
           for (final option in media.audioTracks)
-            CheckedPopupMenuItem(
-              checked: option.quality == media.audioQuality,
-              value: () {
+            glassMenuChoice(
+              context,
+              title: '音质 ${playbackAudioQualityLabel(option.quality)}',
+              selected: option.quality == media.audioQuality,
+              onTap: () {
                 if (session.media == media) {
                   unawaited(session.changeAudioQuality(option.quality));
                 }
               },
-              child: Text('音质 ${playbackAudioQualityLabel(option.quality)}'),
             ),
         ],
         if (session.isLive) ...[
-          CheckedPopupMenuItem(
-            checked: session.requestedQuality == 0,
-            value: () {
+          glassMenuChoice(
+            context,
+            title: '清晰度 自动',
+            selected: session.requestedQuality == 0,
+            onTap: () {
               if (session.media == media) unawaited(session.changeQuality(0));
             },
-            child: const Text('清晰度 自动'),
           ),
-          const PopupMenuDivider(),
+          const GlassMenuDivider(),
           for (var line = 0; line < media.video.urls.length; line++)
-            CheckedPopupMenuItem(
-              checked: line == session.liveLine,
-              value: () {
+            glassMenuChoice(
+              context,
+              title: '直播线路 ${liveLineLabel(line)}',
+              selected: line == session.liveLine,
+              onTap: () {
                 if (session.media == media) {
                   unawaited(session.changeLiveLine(line));
                 }
               },
-              child: Text('直播线路 ${liveLineLabel(line)}'),
             ),
         ],
       ],
       if (session.subtitleTracks.isNotEmpty) ...[
-        const PopupMenuDivider(),
-        CheckedPopupMenuItem(
-          value: () => unawaited(session.selectSubtitle(-1)),
-          checked: session.selectedSubtitle == -1,
-          child: const Text('关闭字幕'),
+        const GlassMenuDivider(),
+        glassMenuChoice(
+          context,
+          title: '关闭字幕',
+          selected: session.selectedSubtitle == -1,
+          onTap: () => unawaited(session.selectSubtitle(-1)),
         ),
         for (var i = 0; i < session.subtitleTracks.length; i++)
-          CheckedPopupMenuItem(
-            value: () => unawaited(session.selectSubtitle(i)),
-            checked: session.selectedSubtitle == i,
-            child: Text(playbackSubtitleLabel(session.subtitleTracks[i])),
+          glassMenuChoice(
+            context,
+            title: playbackSubtitleLabel(session.subtitleTracks[i]),
+            selected: session.selectedSubtitle == i,
+            onTap: () => unawaited(session.selectSubtitle(i)),
           ),
       ],
       if (session.voiceTracks.isNotEmpty) ...[
-        const PopupMenuDivider(),
+        const GlassMenuDivider(),
         for (final voice in _voices)
-          CheckedPopupMenuItem(
-            value: () => unawaited(session.changeVoice(voice)),
-            checked: voice.key == session.selectedVoice.key,
-            child: Text('语音 ${playbackVoiceLabel(voice)}'),
+          glassMenuChoice(
+            context,
+            title: '语音 ${playbackVoiceLabel(voice)}',
+            selected: voice.key == session.selectedVoice.key,
+            onTap: () => unawaited(session.changeVoice(voice)),
           ),
       ],
     ],
+    triggerBuilder: (context, toggle) => IconButton(
+      onPressed: toggle,
+      tooltip: '更多播放选项',
+      icon: const Icon(Icons.more_horiz, size: 20),
+    ),
   );
 
   List<PlaybackVoice> get _voices => [
@@ -4224,22 +4223,22 @@ class _ScrollablePlayerToolsState extends State<_ScrollablePlayerTools> {
   );
 }
 
-class _VolumeSliderEntry<T> extends PopupMenuEntry<T> {
-  const _VolumeSliderEntry({required this.session});
+/// 菜单内的音量滑块。
+///
+/// 玻璃菜单按行高排布，自定义行要自己报高度，因此这里给出固定 [height] 供
+/// 调用方用 `PreferredSize` 标注，避免菜单按默认 44 估算后裁掉滑块。
+class _VolumeSlider extends StatefulWidget {
+  const _VolumeSlider({required this.session});
+
+  static const double height = 88;
 
   final PlaybackSession session;
 
   @override
-  double get height => 88;
-
-  @override
-  bool represents(T? value) => false;
-
-  @override
-  State<_VolumeSliderEntry<T>> createState() => _VolumeSliderEntryState<T>();
+  State<_VolumeSlider> createState() => _VolumeSliderState();
 }
 
-class _VolumeSliderEntryState<T> extends State<_VolumeSliderEntry<T>> {
+class _VolumeSliderState extends State<_VolumeSlider> {
   double? _draft;
   int _dragRevision = 0;
 
@@ -4382,18 +4381,16 @@ class _NextButton extends StatelessWidget {
   final PlaybackPageCommands? commands;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    key: const ValueKey('player-next-episode'),
-    tooltip: '下一集',
-    style: IconButton.styleFrom(
-      foregroundColor: Colors.white,
-      disabledForegroundColor: Colors.white38,
-    ),
-    onPressed: commands?.hasNext == true && !session.isResolving
-        ? commands?.nextPart
-        : null,
-    icon: const Icon(Icons.skip_next, size: 20),
-  );
+  Widget build(BuildContext context) {
+    final enabled = commands?.hasNext == true && !session.isResolving;
+    return GlassMediaButton(
+      buttonKey: const ValueKey('player-next-episode'),
+      tooltip: '下一集',
+      icon: Icons.skip_next,
+      iconColor: enabled ? Colors.white : Colors.white38,
+      onPressed: enabled ? commands?.nextPart : null,
+    );
+  }
 }
 
 class _PlayButton extends StatelessWidget {
@@ -4410,35 +4407,30 @@ class _PlayButton extends StatelessWidget {
   final bool prominent;
   final ShortcutSettings shortcuts;
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => GlassMediaButton(
     tooltip: session.error != null
         ? '重新加载'
         : snapshot.desiredPlaying
         ? shortcutHint(shortcuts, ShortcutAction.playPause, '暂停')
         : shortcutHint(shortcuts, ShortcutAction.playPause, '播放'),
-    style: prominent ? _prominentTransportButtonStyle : null,
+    // The transport is the one control that may grow: it is the primary
+    // action of the bar, so the prominent variant stays larger than the
+    // 40 dp slots around it.
+    size: prominent ? 48 : kGlassMediaItemSize,
+    iconSize: prominent ? 26 : kGlassMediaItemIconSize,
+    icon: session.error != null
+        ? Icons.refresh
+        : snapshot.desiredPlaying
+        ? BiliIcons.pause
+        : BiliIcons.play,
     onPressed: () {
       onFocus();
       unawaited(
         session.error != null ? session.retry() : session.togglePlaying(),
       );
     },
-    icon: Icon(
-      session.error != null
-          ? Icons.refresh
-          : snapshot.desiredPlaying
-          ? BiliIcons.pause
-          : BiliIcons.play,
-      color: Colors.white,
-      size: prominent ? 32 : 20,
-    ),
   );
 }
-
-const _prominentTransportButtonStyle = ButtonStyle(
-  backgroundColor: WidgetStatePropertyAll(Colors.black38),
-  minimumSize: WidgetStatePropertyAll(Size(56, 56)),
-);
 
 class _LiveReloadButton extends StatelessWidget {
   const _LiveReloadButton({
@@ -4454,9 +4446,12 @@ class _LiveReloadButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = !session.isResolving && session.media != null;
-    return IconButton(
+    return GlassMediaButton(
       tooltip: '重新加载直播',
-      style: prominent ? _prominentTransportButtonStyle : null,
+      size: prominent ? 48 : kGlassMediaItemSize,
+      iconSize: prominent ? 26 : kGlassMediaItemIconSize,
+      icon: Icons.refresh,
+      iconColor: enabled ? Colors.white : Colors.white38,
       onPressed: enabled
           ? () {
               if (session.isResolving) return;
@@ -4464,11 +4459,6 @@ class _LiveReloadButton extends StatelessWidget {
               unawaited(session.retry());
             }
           : null,
-      icon: Icon(
-        Icons.refresh,
-        color: enabled ? Colors.white : Colors.white38,
-        size: prominent ? 32 : 20,
-      ),
     );
   }
 }
@@ -4664,27 +4654,31 @@ class _PlayerRateButton extends StatelessWidget {
     child: PlaybackSnapshotBuilder(
       snapshots: session.snapshots,
       select: (snapshot) => snapshot.rate,
-      builder: (context, snapshot) => PopupMenuButton<double>(
-        tooltip: '播放速度',
-        initialValue: snapshot.rate,
-        onOpened: () => onMenuChanged(true),
-        onCanceled: () => onMenuChanged(false),
-        onSelected: (rate) {
-          onMenuChanged(false);
-          unawaited(session.setRate(rate));
-        },
-        itemBuilder: (_) => [
+      builder: (context, snapshot) => AppGlassMenu(
+        onMenuChanged: onMenuChanged,
+        menuWidth: 160,
+        semanticLabel: '播放速度',
+        items: [
           for (final rate in session.playbackRates)
-            PopupMenuItem(value: rate, child: Text('${rate}x')),
+            glassMenuChoice(
+              context,
+              title: '${rate}x',
+              selected: rate == snapshot.rate,
+              onTap: () => unawaited(session.setRate(rate)),
+            ),
         ],
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '${snapshot.rate}x',
-                style: const TextStyle(fontSize: 12, color: Colors.white),
+        // 触发器是当前倍速文字，和清晰度一样保持原来的 40dp 文字槽位。
+        triggerBuilder: (context, toggle) => InkWell(
+          onTap: toggle,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${snapshot.rate}x',
+                  style: const TextStyle(fontSize: 12, color: Colors.white),
+                ),
               ),
             ),
           ),
@@ -4803,41 +4797,90 @@ class _PlayerTopBar extends StatelessWidget {
           final showNavigation =
               actions != null &&
               (workspaceNavigationOverride ?? actions.showInPlayer);
-          final leading = <Widget>[
+          // Navigation is one job — leave the player, jump home, open the
+          // details page — so it lives in one pill, the way iOS 26 groups
+          // adjacent bar items instead of stacking separate glass circles.
+          final navigationItems = <GlassButtonGroupItem>[
             if (onRestoreFeaturedBottomNavigation == null &&
                 (showNavigation ||
                     (fullScreen &&
                         Theme.of(context).platform == TargetPlatform.iOS)))
-              _backButton(
-                fullScreen
+              glassMediaItem(
+                icon: Icons.arrow_back_rounded,
+                label: '返回',
+                onTap: fullScreen
                     ? onExitFullScreen
                     : () {
                         if (actions != null) onNavigate(actions.onBack);
                       },
               ),
             if (showNavigation)
-              _action(
-                '回到主页',
-                Icons.home_outlined,
-                () => onNavigate(actions.onHome),
-                key: const ValueKey('player-home'),
+              glassMediaItem(
+                icon: Icons.home_outlined,
+                label: '回到主页',
+                onTap: () => onNavigate(actions.onHome),
               ),
             if (onOpenDetails case final openDetails?)
-              _action(
-                '进入视频详情',
-                Icons.article_outlined,
-                () => onNavigate(openDetails),
+              glassMediaItem(
+                icon: Icons.article_outlined,
+                label: '进入视频详情',
+                onTap: () => onNavigate(openDetails),
               ),
           ];
-          final buttons = <Widget>[
-            if (MiniPlayerActions.maybeOf(context) case final mini?)
-              _action(
-                '迷你小窗',
-                Icons.picture_in_picture_alt_rounded,
-                mini.onEnter,
+          // "Watch it another way": in-app mini window, cast, audio only.
+          final mini = MiniPlayerActions.maybeOf(context);
+          final watchItems = <GlassButtonGroupItem>[
+            if (mini != null)
+              glassMediaItem(
+                icon: Icons.picture_in_picture_alt_rounded,
+                label: '迷你小窗',
+                onTap: mini.onEnter,
               ),
-            if (MiniPlayerActions.maybeOf(context) case final mini?
-                when mini.window.hasDesktopWindow)
+            if (castRequestFor(session) != null)
+              glassMediaItem(
+                icon: Icons.cast_rounded,
+                label: '投屏',
+                onTap: () => unawaited(showCastingDialog(context, session)),
+              ),
+            if (session.canListen)
+              glassMediaItem(
+                icon: Icons.headphones_rounded,
+                label: '听视频',
+                onTap: () => unawaited(session.setAudioOnly(true)),
+              ),
+          ];
+          // The three panels behind the same settings sheet.
+          final configItems = <GlassButtonGroupItem>[
+            if (!smallWindow)
+              glassMediaItem(
+                icon: Icons.tune,
+                label: '弹幕配置',
+                onTap: () => unawaited(onSettings(1)),
+              ),
+            if (!smallWindow && !session.isLive)
+              glassMediaItem(
+                icon: Icons.text_fields,
+                label: '字幕样式',
+                onTap: () => unawaited(onSettings(2)),
+              ),
+            glassMediaItem(
+              icon: BiliIcons.settings,
+              label: '播放配置',
+              onTap: () => unawaited(onSettings(0)),
+            ),
+          ];
+          final showPin = mini != null && mini.window.hasDesktopWindow;
+          final showSleep = showSleepTimer && !session.isLive;
+          final leading = <Widget>[
+            if (navigationItems.isNotEmpty)
+              GlassMediaButtonGroup(items: navigationItems),
+          ];
+          final buttons = <Widget>[
+            if (watchItems.isNotEmpty) ...[
+              GlassMediaButtonGroup(items: watchItems),
+              const SizedBox(width: 6),
+            ],
+            if (showPin) ...[
               ValueListenableBuilder<bool>(
                 valueListenable: mini.window.alwaysOnTop,
                 builder: (context, pinned, _) => _action(
@@ -4846,7 +4889,9 @@ class _PlayerTopBar extends StatelessWidget {
                   () => unawaited(mini.window.setAlwaysOnTop(!pinned)),
                 ),
               ),
-            if (showSleepTimer && !session.isLive)
+              const SizedBox(width: 6),
+            ],
+            if (showSleep) ...[
               SizedBox(
                 width: _ControlsLayout.buttonWidth,
                 height: 40,
@@ -4857,36 +4902,29 @@ class _PlayerTopBar extends StatelessWidget {
                   onMenuChanged: onMenuChanged,
                 ),
               ),
-            if (castRequestFor(session) != null)
-              _action(
-                '投屏',
-                Icons.cast_rounded,
-                () => unawaited(showCastingDialog(context, session)),
-              ),
-            if (session.canListen)
-              _action(
-                '听视频',
-                Icons.headphones_rounded,
-                () => unawaited(session.setAudioOnly(true)),
-              ),
-            if (!smallWindow)
-              _action('弹幕配置', Icons.tune, () => unawaited(onSettings(1))),
-            if (!smallWindow && !session.isLive)
-              _action(
-                '字幕样式',
-                Icons.text_fields,
-                () => unawaited(onSettings(2)),
-              ),
-            _action('播放配置', BiliIcons.settings, () => unawaited(onSettings(0))),
-            if (smallWindow) _action('更多播放选项', Icons.more_horiz, onMore),
+              const SizedBox(width: 6),
+            ],
+            GlassMediaButtonGroup(items: configItems),
+            if (smallWindow) ...[
+              const SizedBox(width: 6),
+              _action('更多播放选项', Icons.more_horiz, onMore),
+            ],
           ];
           return LayoutBuilder(
             builder: (context, constraints) {
               final navigationWidth =
-                  leading.length * _ControlsLayout.buttonWidth;
+                  navigationItems.length * _ControlsLayout.buttonWidth;
+              // A group of N items is exactly N slots wide; the extra 24 covers
+              // the gaps this row now needs between pills.
+              final toolSlots =
+                  watchItems.length +
+                  configItems.length +
+                  (showPin ? 1 : 0) +
+                  (showSleep ? 1 : 0) +
+                  (smallWindow ? 1 : 0);
               final toolsWidth = (constraints.maxWidth - navigationWidth).clamp(
                 0.0,
-                buttons.length * _ControlsLayout.buttonWidth,
+                toolSlots * _ControlsLayout.buttonWidth + 24,
               );
               return Row(
                 children: [

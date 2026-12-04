@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_alert_dialog.dart';
+
 /// Shared presentation only; each caller owns loading and selecting its items.
 final class EmoticonPickerDialog extends StatelessWidget {
   const EmoticonPickerDialog({
@@ -22,10 +24,11 @@ final class EmoticonPickerDialog extends StatelessWidget {
   final String? message, hint;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     title: Text(title),
     contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    constraints: const BoxConstraints(minWidth: 280, maxWidth: 536),
     content: SizedBox(
       width: 480,
       height: 360,

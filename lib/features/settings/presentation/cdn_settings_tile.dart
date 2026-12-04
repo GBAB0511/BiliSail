@@ -7,6 +7,7 @@ import '../../../domain/media_cdn.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../application/cdn_speed_test_controller.dart';
 import '../application/settings_controller.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class CdnSettingsTile extends ConsumerWidget {
   const CdnSettingsTile({super.key, required this.preference});
@@ -87,8 +88,9 @@ final class _CdnSettingsDialogState extends ConsumerState<CdnSettingsDialog> {
               !['等待测速', '正在测速…'].contains(result.message),
         )
         .length;
-    return AlertDialog(
+    return AppAlertDialog(
       title: const Text('CDN 线路与测速'),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 536),
       content: SizedBox(
         width: 480,
         height: MediaQuery.sizeOf(context).height * 0.6,

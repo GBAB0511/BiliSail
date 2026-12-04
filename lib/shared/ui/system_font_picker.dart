@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_dialog.dart';
 import '../../features/settings/application/system_fonts_controller.dart';
+import 'app_alert_dialog.dart';
 
 final class SystemFontPicker extends ConsumerWidget {
   const SystemFontPicker({
@@ -16,7 +17,18 @@ final class SystemFontPicker extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(systemFontCatalogProvider).supported) {
-      return const Text('此平台暂不提供已安装字体列表，可使用内置字体或系统默认');
+      // 说明性文字用辅助字阶，避免和上方的设置项标题抢层级。
+      final theme = Theme.of(context);
+      return Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 10),
+        child: Text(
+          '此平台暂不提供已安装字体列表，可使用内置字体或系统默认',
+          style: theme.textTheme.bodySmall?.copyWith(
+            height: 1.55,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
     }
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -45,8 +57,9 @@ final class _SystemFontDialogState extends ConsumerState<_SystemFontDialog> {
   String _query = '';
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('选择系统字体'),
+    constraints: const BoxConstraints(minWidth: 280, maxWidth: 576),
     content: SizedBox(
       width: 520,
       height: 440,

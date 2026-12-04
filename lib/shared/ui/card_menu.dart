@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_menu.dart';
 import 'video_card_menu_sheet.dart';
 
 /// Compact overflow action for a card.
@@ -83,52 +84,25 @@ class CardMenuButton extends StatelessWidget {
 Future<T?> showCardMenu<T>(
   BuildContext context, {
   required GlobalKey anchorKey,
-  required List<({T value, IconData icon, String label})> actions,
+  required List<AppMenuAction<T>> actions,
 }) async {
   if (MediaQuery.sizeOf(context).width < 600) {
     return showVideoCardMenuSheet(context, actions);
   }
-  final overlay = Navigator.of(context).overlay;
   final anchor = anchorKey.currentContext?.findRenderObject();
-  if (overlay == null || anchor is! RenderBox) return null;
-  final overlayBox = overlay.context.findRenderObject() as RenderBox;
-  RelativeRect position() => RelativeRect.fromRect(
-    Rect.fromPoints(
-      anchor.localToGlobal(Offset(0, anchor.size.height), ancestor: overlayBox),
+  if (anchor is! RenderBox || !anchor.attached) return null;
+  final overlayBox = Overlay.of(context).context.findRenderObject();
+  if (overlayBox is! RenderBox) return null;
+  return showAppMenu<T>(
+    context: context,
+    actions: actions,
+    anchor: Rect.fromPoints(
+      anchor.localToGlobal(Offset.zero, ancestor: overlayBox),
       anchor.localToGlobal(
         anchor.size.bottomRight(Offset.zero),
         ancestor: overlayBox,
       ),
     ),
-    Offset.zero & overlayBox.size,
-  );
-  final initialPosition = position();
-  return showMenu<T>(
-    context: context,
-    positionBuilder: (_, _) => anchor.attached ? position() : initialPosition,
-    constraints: const BoxConstraints(minWidth: 156, maxWidth: 240),
-    color: Theme.of(context).colorScheme.surface,
-    surfaceTintColor: Colors.transparent,
-    elevation: 3,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-      side: BorderSide(
-        color: Theme.of(context).colorScheme.outlineVariant
-            .withValues(alpha: .6),
-      ),
-    ),
-    items: [
-      for (final action in actions)
-        PopupMenuItem<T>(
-          value: action.value,
-          child: Row(
-            children: [
-              Icon(action.icon, size: 19),
-              const SizedBox(width: 10),
-              Flexible(child: Text(action.label)),
-            ],
-          ),
-        ),
-    ],
+    overlaySize: overlayBox.size,
   );
 }

@@ -111,10 +111,12 @@ Future<void> main(List<String> arguments) async {
   void present(Widget app) {
     // Bridging Material's ThemeMode keeps the glass following the app's
     // light/dark choice rather than the device setting.
+    // Quality is scoped inside the app so a settings change takes effect
+    // immediately; the root wrap only supplies brightness resolution and the
+    // system accessibility fallback.
     final glassApp = LiquidGlassWidgets.wrap(
       child: app,
       brightnessResolver: Theme.maybeBrightnessOf,
-      adaptiveQuality: true,
     );
     final window = applicationWindow;
     if (window == null) {

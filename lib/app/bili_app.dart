@@ -11,6 +11,7 @@ import 'package:path/path.dart' as path;
 import '../core/input/shortcut_dispatcher.dart';
 import '../core/platform/fold_state_manager.dart';
 import '../shared/ui/app_dialog.dart';
+import '../shared/ui/app_text_defaults.dart';
 import '../shared/ui/responsive_layout_scope.dart';
 import '../core/platform/desktop_window_chrome.dart';
 import '../core/platform/detached_playback_window.dart';
@@ -57,8 +58,8 @@ import 'interface_scale.dart';
 import 'dependencies.dart';
 import 'shell.dart' show WorkspacePageNavigation;
 import 'router.dart';
-import 'workspace_navigation.dart';
 import 'theme.dart';
+import 'glass_theme.dart';
 import 'workspace_playback_window.dart';
 
 class BiliApp extends ConsumerStatefulWidget {
@@ -349,14 +350,7 @@ class _BiliAppState extends ConsumerState<BiliApp> {
           ),
       accountBuilder: (context) => AccountButton(
         onOpenUser: (user) => context.go('/user/${user.value}'),
-        onNavigate: (path) => context.go(
-          path == '/settings'
-              ? settingsFromLocation(
-                  WorkspacePageNavigation.maybeOf(context)?.location ??
-                      GoRouterState.of(context).uri,
-                )
-              : path,
-        ),
+        onNavigate: (path) => context.go(path),
       ),
       actionsBuilder: (context, detail, part) => VideoActionsBar(
         onDownload: () => _downloadVideo(context, detail, part),
@@ -547,37 +541,45 @@ class _BiliAppState extends ConsumerState<BiliApp> {
         title: 'BiliSail',
         debugShowCheckedModeBanner: false,
         scrollBehavior: const SmoothScrollBehavior(),
-        builder: (context, child) => WindowOrientationHost(
-          window: widget.dependencies.window,
-          orientation: settings.orientation,
-          child: VideoCompositionScope(
-            adapter: widget.videoComposition,
-            child: SmoothScrollScope(
-              animation: settings.wheelScrollAnimation,
-              dampingRatio: settings.wheelDampingRatio,
-              chromiumCurve: settings.chromiumScrollCurve,
-              distanceMultiplier: settings.wheelScrollDistanceMultiplier,
-              durationMultiplier: settings.wheelScrollDurationMultiplier,
-              child: AppInputHost<Object>(
-                dispatcher: _input,
-                routes: _input.routes,
-                onEditingChanged: widget.dependencies.window.setTextInputActive,
-                child: WindowShortcutTarget(
-                  window: widget.dependencies.window,
-                  child: AppUpdateHost(
-                    navigatorKey: _router.routerDelegate.navigatorKey,
-                    child: AppNoticeHost(
-                      child: VideoCardInteractionScope(
-                        interactions: cardInteractions,
-                        onNotice: showAppNotice,
-                        hoverPlaybackEnabled: settings.videoCardHoverPlayback,
-                        child: LiveCardPreviewScope(
-                          controller: liveCardPreviews,
-                          enabled: settings.videoCardHoverPlayback,
-                          child: ResponsiveLayoutScope(
-                            settings: settings.responsiveLayout,
-                            child: AndroidSystemUi(
-                              child: child ?? const SizedBox.shrink(),
+        // The glass scopes live below MediaQuery so brightness and
+        // accessibility signals come from the resolved Material theme, and
+        // above the navigator so a settings change applies without a restart.
+        builder: (context, child) => settings.glassIntensity.scope(
+          child: WindowOrientationHost(
+            window: widget.dependencies.window,
+            orientation: settings.orientation,
+            child: VideoCompositionScope(
+              adapter: widget.videoComposition,
+              child: SmoothScrollScope(
+                animation: settings.wheelScrollAnimation,
+                dampingRatio: settings.wheelDampingRatio,
+                chromiumCurve: settings.chromiumScrollCurve,
+                distanceMultiplier: settings.wheelScrollDistanceMultiplier,
+                durationMultiplier: settings.wheelScrollDurationMultiplier,
+                child: AppInputHost<Object>(
+                  dispatcher: _input,
+                  routes: _input.routes,
+                  onEditingChanged:
+                      widget.dependencies.window.setTextInputActive,
+                  child: WindowShortcutTarget(
+                    window: widget.dependencies.window,
+                    child: AppUpdateHost(
+                      navigatorKey: _router.routerDelegate.navigatorKey,
+                      child: AppNoticeHost(
+                        child: VideoCardInteractionScope(
+                          interactions: cardInteractions,
+                          onNotice: showAppNotice,
+                          hoverPlaybackEnabled: settings.videoCardHoverPlayback,
+                          child: LiveCardPreviewScope(
+                            controller: liveCardPreviews,
+                            enabled: settings.videoCardHoverPlayback,
+                            child: ResponsiveLayoutScope(
+                              settings: settings.responsiveLayout,
+                              child: AppTextDefaults(
+                                child: AndroidSystemUi(
+                                  child: child ?? const SizedBox.shrink(),
+                                ),
+                              ),
                             ),
                           ),
                         ),

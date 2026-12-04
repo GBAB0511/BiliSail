@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/favorite_content_filter.dart';
+import 'app_glass_menu.dart';
 import 'content_search_field.dart';
 
 class FavoriteContentToolbar extends StatefulWidget {
@@ -82,32 +83,42 @@ class _FavoriteContentToolbarState extends State<FavoriteContentToolbar> {
     ));
 
     final scope = widget.allowAllFolders
-        ? PopupMenuButton<bool>(
+        ? AppGlassMenu(
             key: const ValueKey('favorite-search-scope'),
-            tooltip: '搜索范围',
-            icon: Icon(
-              filter.allFolders
-                  ? Icons.folder_copy_outlined
-                  : Icons.folder_open_outlined,
-              size: 20,
-            ),
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem(
-                value: false,
-                checked: !filter.allFolders,
-                child: const Text('当前收藏夹'),
+            semanticLabel: '搜索范围',
+            menuWidth: 180,
+            items: [
+              glassMenuChoice(
+                context,
+                title: '当前收藏夹',
+                selected: !filter.allFolders,
+                onTap: () => onChanged((
+                  keyword: _keyword.text.trim(),
+                  order: filter.order,
+                  allFolders: false,
+                )),
               ),
-              CheckedPopupMenuItem(
-                value: true,
-                checked: filter.allFolders,
-                child: const Text('我的全部收藏'),
+              glassMenuChoice(
+                context,
+                title: '我的全部收藏',
+                selected: filter.allFolders,
+                onTap: () => onChanged((
+                  keyword: _keyword.text.trim(),
+                  order: filter.order,
+                  allFolders: true,
+                )),
               ),
             ],
-            onSelected: (allFolders) => onChanged((
-              keyword: _keyword.text.trim(),
-              order: filter.order,
-              allFolders: allFolders,
-            )),
+            triggerBuilder: (context, toggle) => IconButton(
+              onPressed: toggle,
+              tooltip: '搜索范围',
+              icon: Icon(
+                filter.allFolders
+                    ? Icons.folder_copy_outlined
+                    : Icons.folder_open_outlined,
+                size: 20,
+              ),
+            ),
           )
         : null;
     final search = ValueListenableBuilder(
@@ -149,38 +160,45 @@ class _FavoriteContentToolbarState extends State<FavoriteContentToolbar> {
               ),
             ),
             const SizedBox(width: 8),
-            PopupMenuButton<FavoriteContentOrder>(
+            AppGlassMenu(
               key: const ValueKey('favorite-content-sort'),
-              tooltip: '排序方式（${_label(filter.order)}）',
-              icon: showOrderLabel ? null : const Icon(Icons.sort),
-              onSelected: (order) => onChanged((
-                keyword: _keyword.text.trim(),
-                order: order,
-                allFolders: filter.allFolders,
-              )),
-              itemBuilder: (context) => [
+              semanticLabel: '排序方式（${_label(filter.order)}）',
+              menuWidth: 200,
+              items: [
                 for (final order in FavoriteContentOrder.values)
-                  CheckedPopupMenuItem(
-                    value: order,
-                    checked: filter.order == order,
-                    child: Text(_label(order)),
+                  glassMenuChoice(
+                    context,
+                    title: _label(order),
+                    selected: filter.order == order,
+                    onTap: () => onChanged((
+                      keyword: _keyword.text.trim(),
+                      order: order,
+                      allFolders: filter.allFolders,
+                    )),
                   ),
               ],
-              child: showOrderLabel
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.sort, size: 20),
-                          const SizedBox(width: 8),
-                          Text(_label(filter.order)),
-                        ],
+              triggerBuilder: (context, toggle) => showOrderLabel
+                  ? InkWell(
+                      onTap: toggle,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.sort, size: 20),
+                            const SizedBox(width: 8),
+                            Text(_label(filter.order)),
+                          ],
+                        ),
                       ),
                     )
-                  : null,
+                  : IconButton(
+                      onPressed: toggle,
+                      tooltip: '排序方式（${_label(filter.order)}）',
+                      icon: const Icon(Icons.sort),
+                    ),
             ),
           ],
         );

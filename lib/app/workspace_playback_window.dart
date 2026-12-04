@@ -11,6 +11,7 @@ import '../core/presentation/input_scope.dart';
 import '../core/presentation/window_orientation_host.dart';
 import '../features/settings/domain/shortcut_settings.dart';
 import '../shared/ui/app_notice.dart';
+import '../shared/ui/app_text_defaults.dart';
 import '../shared/ui/responsive_layout_scope.dart';
 import '../domain/responsive_layout_settings.dart';
 import '../domain/wheel_scroll_animation.dart';
@@ -259,13 +260,16 @@ class _WorkspacePlaybackWindowState extends State<WorkspacePlaybackWindow> {
             ),
           ),
         );
-        return window == null
+        final themed = window == null
             ? content
             : WindowOrientationHost(
                 window: window,
                 orientation: orientation,
                 child: content,
               );
+        // Overlay chrome in this window stacks above the Scaffold's Material,
+        // so it would inherit the fallback text style without this.
+        return AppTextDefaults(child: themed);
       },
       home: Scaffold(
         body: SafeArea(

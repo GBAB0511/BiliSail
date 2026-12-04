@@ -29,9 +29,16 @@ abstract final class BiliTheme {
     final secondaryText = dark
         ? const Color(0xFFA2A7AE)
         : const Color(0xFF61666D);
+    // The third step is compressed on purpose. Twelve-pixel captions are the
+    // only consumers, and anything lighter than these values drops under the
+    // 4.5:1 that small text needs: the old #9499A0 measured 2.6:1 on the light
+    // canvas and 3.9:1 on the dark scaffold. Size and weight already separate
+    // caption from body, so the ramp does not need a third visible gap.
+    // Measured against the darkest surface each theme puts text on:
+    // light 4.8:1 on #F2F6FA, dark 4.5:1 on #232F3D.
     final tertiaryText = dark
-        ? const Color(0xFF757A81)
-        : const Color(0xFF9499A0);
+        ? const Color(0xFF90959D)
+        : const Color(0xFF666D78);
     final panel = dark ? const Color(0xFF232F3D) : const Color(0xFFF2F6FA);
     final border = dark ? const Color(0xFF384657) : const Color(0xFFE1E9F1);
     final primary = dark ? const Color(0xFFEF8399) : accent;

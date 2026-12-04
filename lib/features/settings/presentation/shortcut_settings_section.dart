@@ -12,6 +12,7 @@ import '../../../shared/ui/app_notice.dart';
 import '../domain/shortcut_settings.dart';
 import '../../../core/presentation/keyboard_shortcuts.dart';
 import '../../../domain/playback_rates.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 class ShortcutSettingsSection extends StatelessWidget {
   const ShortcutSettingsSection({
@@ -270,8 +271,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: Text(widget.action.label),
+    constraints: const BoxConstraints(minWidth: 280, maxWidth: 476),
     content: SizedBox(
       width: 420,
       child: SingleChildScrollView(
@@ -351,7 +353,7 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('按下键盘或鼠标侧键'),
     content: Text(
       _candidate == null

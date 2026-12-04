@@ -76,21 +76,6 @@ final class FoldSnapshot {
   bool get isPhysicallyHalfOpen =>
       hingeAngleSaysHalfOpen(angle, hasHingeSensor);
 
-  /// Posture name for the on-screen diagnostics.
-  String get postureLabel => switch (posture) {
-    FoldPosture.unknown => '未知',
-    FoldPosture.expanded => '展开',
-    FoldPosture.halfOpen => '半开',
-    FoldPosture.folded => '合起',
-  };
-
-  /// Crease direction for the on-screen diagnostics.
-  String get creaseLabel => switch (axis) {
-    CreaseAxis.none => '无',
-    CreaseAxis.horizontal => '横',
-    CreaseAxis.vertical => '竖',
-  };
-
   @override
   bool operator ==(Object other) =>
       other is FoldSnapshot &&

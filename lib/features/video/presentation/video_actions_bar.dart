@@ -1,3 +1,5 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../../core/presentation/input_scope.dart';
 import '../../../core/presentation/workspace_activity.dart';
 import '../../../domain/shortcut_command.dart';
 import '../../../shared/ui/app_dialog.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../core/platform/external_links.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/request_cancellation.dart';
@@ -19,6 +22,7 @@ import '../../../shared/ui/interaction_icon.dart';
 import '../../../shared/ui/video_card.dart';
 import '../application/video_actions_controller.dart';
 import '../domain/video_actions_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 typedef VideoCoinCaptchaPresenter = Future<PassportCaptchaProof?> Function(
   BuildContext context,
@@ -167,7 +171,7 @@ class _VideoActionsScopeState extends ConsumerState<VideoActionsScope> {
     }
     final count = await showAppDialog<int>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: const Text('为视频投币'),
         content: const Text('选择本次投入的硬币数量'),
         actions: [
@@ -412,32 +416,32 @@ class VideoActionsBar extends StatelessWidget {
     bool enabled({bool needsState = false}) =>
         owner._enabled(state, needsState: needsState);
     if (menuOnly) {
-      return PopupMenuButton<String>(
-        tooltip: '更多',
-        iconColor: menuIconColor,
-        onSelected: (value) {
-          if (value == 'story') onOpenStory?.call();
-          if (value == 'download') onDownload?.call();
-          if (value == 'watchLater') {
-            owner._run((c) => c.watchLater());
-          }
-          if (value == 'reload') {
-            owner._refresh();
-            onReload?.call();
-          }
-        },
-        itemBuilder: (_) => [
+      return AppGlassMenu(
+        semanticLabel: '更多',
+        menuWidth: 180,
+        items: [
           if (onOpenStory != null)
-            const PopupMenuItem(value: 'story', child: Text('上下滑观看')),
+            GlassMenuItem(title: '上下滑观看', onTap: () => onOpenStory?.call()),
           if (onDownload != null)
-            const PopupMenuItem(value: 'download', child: Text('下载视频')),
-          PopupMenuItem(
-            value: 'watchLater',
+            GlassMenuItem(title: '下载视频', onTap: () => onDownload?.call()),
+          GlassMenuItem(
+            title: state.watchLaterAdded ? '已加入稍后再看' : '稍后再看',
             enabled: enabled() && !state.watchLaterAdded,
-            child: Text(state.watchLaterAdded ? '已加入稍后再看' : '稍后再看'),
+            onTap: () => owner._run((c) => c.watchLater()),
           ),
-          const PopupMenuItem(value: 'reload', child: Text('重新加载')),
+          GlassMenuItem(
+            title: '重新加载',
+            onTap: () {
+              owner._refresh();
+              onReload?.call();
+            },
+          ),
         ],
+        triggerBuilder: (context, toggle) => IconButton(
+          onPressed: toggle,
+          tooltip: '更多',
+          icon: Icon(Icons.more_vert, color: menuIconColor),
+        ),
       );
     }
     Widget action(
@@ -749,7 +753,7 @@ class _FavoriteDialogState extends State<_FavoriteDialog> {
       .map((f) => f.id)
       .toSet();
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('收藏到'),
     content: SizedBox(
       width: 360,

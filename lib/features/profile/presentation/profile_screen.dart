@@ -13,6 +13,7 @@ import '../../../core/presentation/page_back_scope.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/user.dart';
 import '../../../domain/video.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/playback_navigation.dart';
@@ -36,6 +37,7 @@ import 'profile_following_tools.dart';
 import '../application/profile_controller.dart';
 import '../application/profile_actions_controller.dart';
 import '../domain/profile_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 String _collectionOrderLabel(ProfileCollectionOrder order) => switch (order) {
   ProfileCollectionOrder.original => '默认排序',
@@ -142,7 +144,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final account = (repository.accountScope, repository.sessionEpoch);
     final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: Text(blocked ? '加入黑名单' : '移出黑名单'),
         content: Text(blocked ? '确定将该用户加入黑名单？' : '确定将该用户移出黑名单？'),
         actions: [
@@ -773,28 +775,34 @@ class _ProfileSectionPageState extends ConsumerState<_ProfileSectionPage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        PopupMenuButton<ProfileCollectionOrder>(
+                        AppGlassMenu(
                           key: const ValueKey('profile-collection-sort'),
-                          tooltip:
+                          semanticLabel:
                               '排序方式（${_collectionOrderLabel(collectionOrder)}）',
-                          icon: const Icon(Icons.sort),
-                          itemBuilder: (context) => [
+                          menuWidth: 200,
+                          items: [
                             for (final order in ProfileCollectionOrder.values)
-                              CheckedPopupMenuItem(
-                                value: order,
-                                checked: order == collectionOrder,
-                                child: Text(_collectionOrderLabel(order)),
+                              glassMenuChoice(
+                                context,
+                                title: _collectionOrderLabel(order),
+                                selected: order == collectionOrder,
+                                onTap: () {
+                                  if (order == collectionOrder) return;
+                                  if (scrollController.hasClients) {
+                                    scrollController.jumpTo(
+                                      scrollController.position.minScrollExtent,
+                                    );
+                                  }
+                                  controller.sortCollection(order);
+                                },
                               ),
                           ],
-                          onSelected: (order) {
-                            if (order == collectionOrder) return;
-                            if (scrollController.hasClients) {
-                              scrollController.jumpTo(
-                                scrollController.position.minScrollExtent,
-                              );
-                            }
-                            controller.sortCollection(order);
-                          },
+                          triggerBuilder: (context, toggle) => IconButton(
+                            onPressed: toggle,
+                            tooltip:
+                                '排序方式（${_collectionOrderLabel(collectionOrder)}）',
+                            icon: const Icon(Icons.sort),
+                          ),
                         ),
                       ],
                     ),

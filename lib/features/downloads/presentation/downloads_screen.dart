@@ -17,6 +17,8 @@ import '../application/download_controller.dart';
 import '../domain/download_models.dart';
 import 'download_destination_dialog.dart';
 import 'download_local_cover.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
+import '../../../shared/ui/glass_media_button.dart';
 
 String downloadByteText(int bytes) {
   if (bytes < 1024) return '$bytes B';
@@ -201,24 +203,30 @@ final class _DownloadsScreenState extends ConsumerState<_DownloadsContent> {
           builder: (context, constraints) {
             final actionsInHeading =
                 screen.showHeading && constraints.maxWidth >= 600;
-            final actions = [
-              IconButton(
-                tooltip: '刷新下载',
-                onPressed: () => _run(controller.refresh),
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-              IconButton(
-                tooltip: '下载设置',
-                onPressed: () => showAppDialog<void>(
-                  context: context,
-                  builder: (_) => _DownloadSettingsDialog(
-                    preferences: ref
-                        .read(downloadControllerProvider)
-                        .preferences,
-                    allowCustomDirectory: screen.allowCustomDirectory,
+            // Refresh and settings both configure the same list, so they read
+            // as one control instead of two icons standing apart from the tabs.
+            final actions = <Widget>[
+              GlassToolGroup(
+                items: [
+                  glassToolItem(
+                    icon: Icons.refresh_rounded,
+                    label: '刷新下载',
+                    onTap: () => _run(controller.refresh),
                   ),
-                ),
-                icon: const Icon(Icons.settings_outlined),
+                  glassToolItem(
+                    icon: Icons.settings_outlined,
+                    label: '下载设置',
+                    onTap: () => showAppDialog<void>(
+                      context: context,
+                      builder: (_) => _DownloadSettingsDialog(
+                        preferences: ref
+                            .read(downloadControllerProvider)
+                            .preferences,
+                        allowCustomDirectory: screen.allowCustomDirectory,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ];
             return Column(
@@ -946,7 +954,7 @@ final class _DeleteTaskDialog extends StatefulWidget {
 final class _DeleteTaskDialogState extends State<_DeleteTaskDialog> {
   bool _deleteFiles = false;
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('删除下载任务'),
     content: SizedBox(
       width: 400,
@@ -1047,9 +1055,8 @@ final class _DownloadSettingsDialogState
       path.startsWith(r'\\');
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('下载设置'),
-    scrollable: true,
     content: SizedBox(
       width: 400,
       child: Column(

@@ -568,8 +568,6 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
                       await controller.loadMore();
                     }
                   },
-                  onRefresh: _refreshFeed,
-                  refreshTooltip: '刷新视频',
                   builder: (scrollController) => AppRefreshIndicator(
                     onRefresh: () => refreshOrThrow(
                       _refreshFeed,

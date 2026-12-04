@@ -159,7 +159,7 @@ final class _DanmakuSettingsControlsState
           1,
           (s, v) => s.copyWith(danmakuArea: v),
         ),
-        const Text('从顶部向下使用的最大区域，弹幕较少时不会铺满。'),
+        const _Hint('从顶部向下使用的最大区域，弹幕较少时不会铺满。'),
         _slider(
           '字号缩放',
           'danmaku-font-scale',
@@ -188,7 +188,7 @@ final class _DanmakuSettingsControlsState
           divisions: 100,
           suffix: ' px',
         ),
-        const Text('上一行文字底部到下一行文字顶部的距离，0 时两行紧挨着。'),
+        const _Hint('上一行文字底部到下一行文字顶部的距离，0 时两行紧挨着。'),
         _slider(
           '不透明度',
           'danmaku-opacity',
@@ -217,7 +217,7 @@ final class _DanmakuSettingsControlsState
           divisions: 120,
           suffix: ' 条',
         ),
-        const Text('同屏最多 120 条；实际数量还受每秒数量、显示区域和防重叠轨道限制。'),
+        const _Hint('同屏最多 120 条；实际数量还受每秒数量、显示区域和防重叠轨道限制。'),
         _slider(
           '每秒最大数量（0 为不限）',
           'danmaku-density',
@@ -249,7 +249,7 @@ final class _DanmakuSettingsControlsState
         ),
         const SizedBox(height: 12),
         const Text('弹幕偏移（秒）'),
-        const Text('正数延后，负数提前；直播仅支持延后', style: TextStyle(fontSize: 12)),
+        const _Hint('正数延后，负数提前；直播仅支持延后'),
         const SizedBox(height: 6),
         TextField(
           key: const ValueKey('danmaku-offset'),
@@ -400,28 +400,75 @@ final class _DanmakuSliderState extends State<_DanmakuSlider> {
   @override
   Widget build(BuildContext context) {
     final value = (_draft ?? widget.value).clamp(widget.min, widget.max);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Text(
-            '${widget.title}  ${value.toStringAsFixed(widget.max > 3 ? 0 : 2)}${widget.suffix}',
+    final theme = Theme.of(context);
+    final titleStyle =
+        theme.textTheme.bodyMedium?.copyWith(height: 1.4) ?? const TextStyle();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 标题靠左、数值靠右：滑块的轨道从这里开始，三者左边缘对齐；
+          // 数值用等宽数字，拖动时右边缘不会跟着位数跳动。
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.title,
+                  style: titleStyle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '${value.toStringAsFixed(widget.max > 3 ? 0 : 2)}${widget.suffix}',
+                style: titleStyle.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
+          Slider(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 12),
+            value: value,
+            min: widget.min,
+            max: widget.max,
+            divisions:
+                widget.divisions ?? ((widget.max - widget.min) * 20).round(),
+            onChanged: (v) => setState(() => _draft = v),
+            onChangeEnd: (v) async {
+              await widget.save(v);
+              if (mounted) setState(() => _draft = null);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 说明文字：比设置项标题弱一档，行高放宽，长句折行后仍然好读。
+///
+/// 与设置页的说明字阶一致；这里不直接复用设置页的封装，避免共享组件反向
+/// 依赖 feature 的表现层。
+final class _Hint extends StatelessWidget {
+  const _Hint(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
+      child: Text(
+        text,
+        style: theme.textTheme.bodySmall?.copyWith(
+          height: 1.55,
+          color: theme.colorScheme.onSurfaceVariant,
         ),
-        Slider(
-          value: value,
-          min: widget.min,
-          max: widget.max,
-          divisions:
-              widget.divisions ?? ((widget.max - widget.min) * 20).round(),
-          onChanged: (v) => setState(() => _draft = v),
-          onChangeEnd: (v) async {
-            await widget.save(v);
-            if (mounted) setState(() => _draft = null);
-          },
-        ),
-      ],
+      ),
     );
   }
 }

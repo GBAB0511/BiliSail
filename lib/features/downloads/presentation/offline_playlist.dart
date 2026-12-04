@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/workspace_activity.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/content_section_tabs.dart';
 import '../../../shared/ui/playback_split_layout.dart';
 import '../../../shared/ui/scroll_collapsing_header.dart';
@@ -410,20 +411,24 @@ class _OfflinePlaylistState extends State<OfflinePlaylist> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: entry.versions.length > 1
-                    ? PopupMenuButton<DownloadTask>(
-                        tooltip: '${entry.versions.length} 个本地版本',
-                        onSelected: widget.onSelect,
-                        itemBuilder: (_) => [
+                    ? AppGlassMenu(
+                        semanticLabel: '${entry.versions.length} 个本地版本',
+                        menuWidth: 200,
+                        items: [
                           for (final version in entry.versions)
-                            CheckedPopupMenuItem(
-                              value: version,
-                              checked: version.id == current?.id,
-                              child: Text(downloadFormatText(version)),
+                            glassMenuChoice(
+                              context,
+                              title: downloadFormatText(version),
+                              selected: version.id == current?.id,
+                              onTap: () => widget.onSelect(version),
                             ),
                         ],
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Text('${entry.versions.length} 个版本'),
+                        triggerBuilder: (context, toggle) => InkWell(
+                          onTap: toggle,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Text('${entry.versions.length} 个版本'),
+                          ),
                         ),
                       )
                     : Text(

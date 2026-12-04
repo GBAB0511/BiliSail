@@ -1,47 +1,41 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/presentation/workspace_activity.dart';
 import '../../domain/video.dart';
 import '../../features/video/domain/video_card_interactions.dart';
+import 'app_menu.dart';
 import 'video_card_interaction_scope.dart';
 
 Future<T?> showVideoCardMenuSheet<T>(
   BuildContext context,
-  List<({T value, IconData icon, String label})> actions,
+  List<AppMenuAction<T>> actions,
 ) {
   var selecting = false;
-  return showModalBottomSheet<T>(
+  // A handful of rows fitted to their content: the sheet is exactly as tall as
+  // the actions it lists, and a card's overflow menu never needs a second
+  // detent to drag into.
+  return GlassModalSheet.show<T>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    builder: (context) => SafeArea(
+    detents: const {GlassSheetDetent.fitted},
+    padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+    builder: (sheetContext) => SafeArea(
       top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final action in actions)
-              ListTile(
-                leading: Icon(action.icon),
-                title: Text(action.label),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                onTap: () {
-                  if (selecting) return;
-                  selecting = true;
-                  Navigator.of(context).pop(action.value);
-                },
-              ),
-          ],
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final action in actions)
+            GlassMenuItem(
+              title: action.label,
+              icon: Icon(action.icon, size: 20),
+              onTap: () {
+                if (selecting) return;
+                selecting = true;
+                Navigator.of(sheetContext).pop(action.value);
+              },
+            ),
+        ],
       ),
     ),
   );

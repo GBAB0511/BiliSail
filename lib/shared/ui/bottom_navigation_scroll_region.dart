@@ -1,20 +1,16 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../core/presentation/input_scope.dart';
 import '../../core/presentation/motion_preferences.dart';
 import '../../core/presentation/workspace_activity.dart';
 import 'featured_navigation_scope.dart';
 
-/// 底部导航的滚动联动判定：只管「内容怎样滚动」，不参与导航的定位与绘制。
+/// 底部导航的页面态：不再跟随滚动隐藏导航。
 ///
-/// 导航本身由 `GlassScaffold.bottomBar` 槽位承载（见 [BottomNavigationSlot]），
-/// 与官方 README 的 `GlassScaffold(bottomBar: GlassTabBar.bottom(...))` 结构一致。
-/// 两个组件之间只有一条契约：[visibility]。本组件根据滚动方向改写它，槽位据此
-/// 播放显隐动画；不通过 context 互相查找，避免页面层级变化时耦合失效。
+/// 导航本身由 `GlassScaffold.bottomBar` 槽位承载（见 [BottomNavigationSlot]）。
+/// 本组件只保留换页/失活时的复位，以及精选页手动收起导航的能力；滚动位置
+/// 改由 `ScrollTopState` 提供给导航，用来切换标签文字与回顶按钮。
 class BottomNavigationScrollRegion extends StatefulWidget {
   const BottomNavigationScrollRegion({
     super.key,
@@ -54,36 +50,11 @@ class BottomNavigationScrollRegion extends StatefulWidget {
 
 class _BottomNavigationScrollRegionState
     extends State<BottomNavigationScrollRegion> {
-  /// 触发一次显隐所需的最小累计滚动距离。手感阈值，来自桌面滚轮的粒度标定。
-  static const _minimumTravel = 24.0;
-
-  /// 两段滚轮事件之间超过这个间隔就视为新一轮滚动，累计量随之清零。
-  static const _wheelPause = Duration(milliseconds: 180);
-
   bool _active = true;
   bool _visible = true;
 
-  /// 已判定但尚未在帧末落地的目标可见性；同一帧内的多次滚动事件只保留最后一次。
-  bool? _pendingVisibility;
-  bool _updateScheduled = false;
-
-  /// 每次重置递增。已排队的 post-frame 回调凭它判断自己是否已被重置淘汰。
-  int _scheduleVersion = 0;
-
-  double _dragTravel = 0;
-  double _wheelTravel = 0;
-  Duration? _lastWheelInput;
-
   bool get _usesFeaturedNavigation =>
       widget.hasNavigation && widget.manualToggle;
-
-  /// 只有“活跃页面 + 有导航 + 键盘未弹出 + 非手动模式”时才允许滚动改可见性。
-  /// 失活页面仍在树上（可能处于 Offstage），其滚动通知不能影响自己的导航状态。
-  bool get _reactsToScrolling =>
-      _active &&
-      widget.hasNavigation &&
-      !widget.keyboardOpen &&
-      !widget.manualToggle;
 
   @override
   void didChangeDependencies() {
@@ -115,25 +86,13 @@ class _BottomNavigationScrollRegionState
 
   @override
   void dispose() {
-    // 只取消自己排队的回调，不 dispose 调用方持有的 notifier。
-    _scheduleVersion++;
+    // 不 dispose 调用方持有的 notifier。
     super.dispose();
   }
 
-  /// 回到“导航可见 + 无待处理显隐 + 无累计滚动量”。
-  ///
-  /// 同时作废已排队的 post-frame 回调：旧回调不会因为 `_pendingVisibility` 被清空
-  /// 就失效——它在帧末重新读取该字段，若这一帧内又有新的滚动把 pending 置位，旧回调
-  /// 就会把刚重置的导航立即隐藏。版本号是唯一能区分“重置前排队的回调”和“重置后排队
-  /// 的回调”的依据，只清 `_updateScheduled` 并不够。
+  /// 回到导航可见态。换页、导航被移除或键盘开合时调用。
   void _reset() {
     _visible = true;
-    _pendingVisibility = null;
-    _dragTravel = 0;
-    _wheelTravel = 0;
-    _lastWheelInput = null;
-    _scheduleVersion++;
-    _updateScheduled = false;
     _publish();
   }
 
@@ -155,93 +114,6 @@ class _BottomNavigationScrollRegionState
       return;
     }
     widget.visibility.value = _visible;
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    if (!_reactsToScrolling || notification.metrics.axis != Axis.vertical) {
-      return false;
-    }
-    if (notification is ScrollStartNotification) {
-      if (notification.dragDetails != null) _dragTravel = 0;
-    } else {
-      final dy = switch (notification) {
-        ScrollUpdateNotification(:final scrollDelta) => scrollDelta,
-        OverscrollNotification(:final overscroll) => overscroll,
-        _ => null,
-      };
-      if (dy != null && dy.isFinite && dy != 0) {
-        // 指针向上拖（delta.dy < 0）等于内容向下翻，此时隐藏导航，所以取反累计。
-        _dragTravel = _accumulate(_dragTravel, -dy);
-      }
-    }
-    return false;
-  }
-
-  void _onPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent ||
-        (event.kind != PointerDeviceKind.mouse &&
-            event.kind != PointerDeviceKind.trackpad) ||
-        // 带修饰键的滚轮属于缩放/换轴等其它意图，不参与导航显隐。
-        InputModifierScope.anyPressedOf(context, const [
-          LogicalKeyboardKey.altLeft,
-          LogicalKeyboardKey.altRight,
-          LogicalKeyboardKey.controlLeft,
-          LogicalKeyboardKey.controlRight,
-          LogicalKeyboardKey.metaLeft,
-          LogicalKeyboardKey.metaRight,
-        ]) ||
-        !_reactsToScrolling) {
-      return;
-    }
-    final delta = event.scrollDelta;
-    // 横向为主的滚动（Shift 换轴、触控板横扫）不触发显隐。
-    if (!delta.isFinite || delta.dy.abs() <= delta.dx.abs()) return;
-    if (_lastWheelInput case final last?
-        when event.timeStamp - last > _wheelPause) {
-      _wheelTravel = 0;
-    }
-    _lastWheelInput = event.timeStamp;
-    // 滚轮向下滚为正，与“内容向下翻”同一方向，因此不再取反。
-    _wheelTravel = _accumulate(_wheelTravel, delta.dy);
-  }
-
-  /// 累计单向滚动距离；反向滚动会从新的方向重新起算，避免来回抖动触发切换。
-  ///
-  /// 越过阈值后返回 0，把累计量交给待处理的显隐目标；未越阈值时保留累计值，
-  /// 让连续的小幅滚动可以叠加。
-  double _accumulate(double previous, double delta) {
-    final travel = previous.sign == delta.sign ? previous + delta : delta;
-    if (travel.abs() < _minimumTravel) return travel;
-    final visible = travel < 0;
-    if ((_pendingVisibility ?? _visible) != visible) {
-      _pendingVisibility = visible;
-      _scheduleVisibility();
-    }
-    return 0;
-  }
-
-  /// 把显隐切换推迟到帧末：滚动通知在布局阶段派发，此时 setState 会打断当前帧；
-  /// 而指针信号也可能在同一帧内连续到达，帧末统一应用能保证一帧只重建一次。
-  void _scheduleVisibility() {
-    if (_updateScheduled) return;
-    _updateScheduled = true;
-    final version = ++_scheduleVersion;
-    final binding = WidgetsBinding.instance;
-    binding.addPostFrameCallback((_) {
-      // 已被 _reset 或更新的一次调度取代：既不应用旧的 pending，也不清除新调度
-      // 占用的 _updateScheduled。
-      if (version != _scheduleVersion) return;
-      _updateScheduled = false;
-      if (!mounted) return;
-      final pending = _pendingVisibility;
-      _pendingVisibility = null;
-      if (pending != null && pending != _visible) {
-        setState(() => _visible = pending);
-        _publish();
-      }
-    });
-    // addPostFrameCallback 本身不请求新帧，指针信号可能不在绘制流程内。
-    binding.ensureVisualUpdate();
   }
 
   void _showFeaturedNavigation() => _setFeaturedNavigationVisible(true);
@@ -266,10 +138,7 @@ class _BottomNavigationScrollRegionState
                   : _showFeaturedNavigation,
             )
           : widget.featuredSidebarNavigation,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: Listener(onPointerSignal: _onPointerSignal, child: widget.child),
-      ),
+      child: widget.child,
     );
     return widget.frameBuilder(
       context,
@@ -284,7 +153,7 @@ class _BottomNavigationScrollRegionState
 /// 定位、SafeArea、玻璃层隔离与 z 序全部由 [GlassScaffold] 负责，这里只做两件事：
 /// 1. 按 [visible] 把导航沿纵向滑出/滑入，隐藏时停掉内部 Ticker 并断开焦点、
 ///    语义与命中测试；
-/// 2. 在底部补出浮动间隙——胶囊本体（44dp）与屏幕底边之间的 8dp，与显隐前一致。
+/// 2. 在底部补出胶囊与安全区底边之间的浮动间隙。
 class BottomNavigationSlot extends StatelessWidget {
   const BottomNavigationSlot({
     super.key,
@@ -341,6 +210,8 @@ class BottomNavigationSlot extends StatelessWidget {
                 ignoring: !interactive,
                 child: FractionalTranslation(
                   translation: Offset(0, 1 - progress),
+                  // 胶囊高度由外壳的同一条标签进度驱动，这里不再套 AnimatedSize，
+                  // 否则两层补间叠加会拖慢文字收起、也让回顶按钮与高度不同步。
                   child: Padding(
                     padding: EdgeInsets.only(bottom: floatingGap),
                     child: child,

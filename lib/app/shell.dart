@@ -7,10 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/presentation/motion_preferences.dart';
-import '../domain/course_address.dart';
 import '../core/platform/window_caption.dart';
 import '../core/platform/vibration_manager.dart';
 import '../core/platform/window_size_policy.dart';
@@ -18,7 +18,7 @@ import '../features/feed/domain/home_channel.dart';
 import '../features/playback/application/playback_manager.dart';
 import '../features/playback/presentation/playback_snapshot_builder.dart';
 import '../features/search/presentation/search_category_bar.dart';
-import '../features/search/presentation/search_entry_header.dart';
+import '../features/search/presentation/search_discovery_page.dart';
 import '../core/presentation/workspace_activity.dart';
 import '../core/presentation/mobile_playback_status_bar.dart';
 import '../core/presentation/debug_tools_entry.dart';
@@ -38,7 +38,10 @@ import '../features/settings/domain/settings_category.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../shared/ui/smooth_scroll_behavior.dart';
 import '../shared/ui/bili_icons.dart';
+import '../shared/ui/edge_fade.dart';
+import '../shared/ui/bottom_navigation_inset.dart';
 import '../shared/ui/bottom_navigation_scroll_region.dart';
+import '../shared/ui/scroll_top_scope.dart';
 import '../shared/ui/shortcut_hint.dart';
 import '../shared/ui/app_notice.dart';
 import '../shared/ui/featured_navigation_scope.dart';
@@ -51,6 +54,7 @@ import '../shared/ui/page_tab_style.dart';
 import '../shared/ui/page_toolbar.dart';
 import '../shared/ui/retained_tab_view.dart';
 import '../shared/ui/scroll_collapsing_header.dart';
+import '../shared/ui/app_alert_dialog.dart';
 
 typedef WorkspacePageBuilder = Widget Function(
   BuildContext context,
@@ -99,12 +103,17 @@ final class WorkspacePageNavigation extends InheritedWidget {
     required this.navigate,
     this.location,
     this.updateTitle,
+    this.back,
     required super.child,
   });
 
   final ValueChanged<Uri> navigate;
   final Uri? location;
   final ValueChanged<String>? updateTitle;
+
+  /// 工作区级返回（等价于页头返回键）。页面自带标题栏时可以把它放进标题行，
+  /// 外壳就不会再单独渲染一行返回键；没有可返回的历史时为 null。
+  final VoidCallback? back;
 
   static WorkspacePageNavigation? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<WorkspacePageNavigation>();
@@ -176,6 +185,7 @@ final class BiliAppShell extends StatefulWidget {
     this.shortcuts = const ShortcutSettings.defaults(),
     this.appIcon = AppIconPreference.bilisail,
     this.navigationMode,
+    this.glassIntensity = GlassIntensityPreference.full,
     this.predictiveBackEnabled = true,
     this.closeTabOnMiddleClick = false,
     this.closeTabOnRightClick = false,
@@ -198,6 +208,7 @@ final class BiliAppShell extends StatefulWidget {
   final ShortcutSettings shortcuts;
   final AppIconPreference appIcon;
   final WorkspaceNavigationMode? navigationMode;
+  final GlassIntensityPreference glassIntensity;
   final bool predictiveBackEnabled;
   final bool closeTabOnMiddleClick;
   final bool closeTabOnRightClick;
@@ -303,35 +314,44 @@ final class _WorkspaceChromeState extends State<_WorkspaceChrome> {
               floatingGap: _BiliAppShellState._bottomNavigationGap,
               child: bar,
             ),
-      body: widget.builder(context, _visibility),
+      // GlassScaffold 内部是 CupertinoPageScaffold，没有 Material 祖先；
+      // 播放器叠层里的 Slider、InkWell 等 Material 组件需要它，否则直接抛
+      // 「No Material widget found」。透明 Material 只补墨水宿主，不参与绘制。
+      body: Material(
+        type: MaterialType.transparency,
+        child: widget.builder(context, _visibility),
+      ),
     );
   }
 }
 
 final class _BiliAppShellState extends State<BiliAppShell>
     with WidgetsBindingObserver {
-  // 胶囊本体是 44dp（barHeight 40 加上自身上下 2dp 内边距）。内容现在从胶囊下方
-  // 滚过（官方 extendBody 行为），这个高度只用于浮动按钮的避让与间距换算。
-  static const _bottomNavigationHeight = 52.0;
+  /// 标签展开时的最大胶囊高度。内容从胶囊下方滚过（官方 extendBody 行为），
+  /// 这个值只用于全局浮动按钮的避让。
+  static const _bottomNavigationHeight = 60.0;
 
-  /// 胶囊下沿与安全区底边之间保留的浮动间隙，等于 52 − 44。
-  static const _bottomNavigationGap =
-      _bottomNavigationHeight - _bottomNavigationBarHeight;
+  /// 胶囊下沿与安全区底边之间保留的浮动间隙。
+  static const _bottomNavigationGap = 8.0;
 
-  /// 胶囊本体高度：barHeight 40 + 上下各 2dp 的玻璃内边距。
-  static const _bottomNavigationBarHeight = 44.0;
+  /// 页面滚动内容需要避让的高度：胶囊标注态的最大高度（72）加浮动间隙。
+  ///
+  /// 胶囊高度随可用宽度和标签显隐在 34–72 之间变化，这里按上限预留，页面末尾
+  /// 在最宽的情形下也不会被盖住；窄窗口只是末尾多出十几像素，不会影响阅读。
+  static const _bottomNavigationReserve = 72.0 + _bottomNavigationGap;
 
   final _workspace = WorkspaceTabs();
-  final _searchControllers = <String, TextEditingController>{};
   final _tabKeys = <(String, String, String), GlobalKey>{};
   final _pageKeys = <String, GlobalKey>{};
   final _viewStorage = <(String, String), PageStorageBucket>{};
   final _viewIds = <(String, String), String>{};
   int _nextViewId = 0;
-  final _searchDrafts = <String, String>{};
   final _pageBack = <String, PageBackController>{};
   final _pagingProgress = <(String, bool), TabPagingProgress>{};
   final _featuredSelection = ValueNotifier(0);
+
+  /// 当前可见列表是否离开顶部；底部导航的标签文字与右侧圆形按钮都由它驱动。
+  final _scrollTop = ScrollTopState();
   final _lastChannels = <WorkspaceSection, HomeChannel>{};
   final _lastSections = <HomeChannel, String>{};
   SettingsCategory _lastSettingsCategory = SettingsCategory.appearance;
@@ -349,7 +369,8 @@ final class _BiliAppShellState extends State<BiliAppShell>
 
   bool _frameShowsBack(BuildContext context) {
     final tab = _frameTab(context);
-    // Settings renders its own return-to-origin button in every navigation mode.
+    // 设置页把工作区返回键放进自己的标题行（`WorkspacePageNavigation.back`），
+    // 外壳不再为它多渲染一行 42dp 的返回条。
     if (tab.hasOwnNavigation || tab.isSettings) return false;
     return (_dualTabs || _singlePage) &&
         _canGoBack &&
@@ -377,10 +398,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
     if (!_compactChannels) WorkspaceSection.live,
     WorkspaceSection.mine,
   ];
-  List<WorkspaceSection> get _bottomSections => [
-    ..._primarySections,
-    if (!_compactChannels) WorkspaceSection.settings,
-  ];
+
+  /// 底栏只列一级入口。设置是二级页面，入口留在「我的」和桌面侧栏。
+  List<WorkspaceSection> get _bottomSections => [..._primarySections];
 
   void _openDebugTools(DebugToolsEntry tools) {
     Navigator.of(
@@ -517,7 +537,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _workspace.acceptRoute(uri);
     _detachedPlaybackSelected = _workspace.active.isPlayback;
     _rememberSection(_displayTab.location);
-    _restoreSearch();
   }
 
   @override
@@ -553,7 +572,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       }
       _prunePages();
       _rememberSection(_displayTab.location, compact: _compactChannels);
-      _restoreSearch();
       _revealActiveTab();
       if (_workspace.active.isPlayback) {
         _detachedPlaybackSelected = true;
@@ -597,12 +615,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
     _pageKeys.removeWhere((id, _) => !liveIds.contains(id));
     _viewIds.removeWhere((location, _) => !liveIds.contains(location.$1));
-    _searchDrafts.removeWhere((id, _) => !liveIds.contains(id));
-    _searchControllers.removeWhere((id, controller) {
-      if (liveIds.contains(id)) return false;
-      controller.dispose();
-      return true;
-    });
     _pageBack.removeWhere((id, controller) {
       if (liveIds.contains(id)) return false;
       controller.dispose();
@@ -615,31 +627,11 @@ final class _BiliAppShellState extends State<BiliAppShell>
     });
   }
 
-  TextEditingController _searchFor(WorkspaceTab tab) =>
-      _searchControllers.putIfAbsent(tab.id, () {
-        final controller = TextEditingController(
-          text: _searchDrafts[tab.id] ?? '',
-        );
-        controller.addListener(() => _searchDrafts[tab.id] = controller.text);
-        return controller;
-      });
-  void _restoreSearch() {
-    final tab = _displayTab;
-    final query =
-        _searchDrafts[tab.id] ??
-        (tab.location.path == '/search'
-            ? tab.location.queryParameters['q'] ?? ''
-            : '');
-    _searchFor(tab).text = query;
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _featuredSelection.dispose();
-    for (final controller in _searchControllers.values) {
-      controller.dispose();
-    }
+    _scrollTop.dispose();
     for (final controller in _pageBack.values) {
       controller.dispose();
     }
@@ -662,7 +654,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }
 
   void _commitWorkspace() {
-    _restoreSearch();
     context.go(_workspace.active.route.toString());
     _revealActiveTab();
   }
@@ -764,7 +755,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final wasActive = id == _workspace.activeId;
     if (!_workspace.close(id)) return;
     _tabKeys.removeWhere((key, _) => key.$1 == id || key.$3 == id);
-    _searchDrafts.remove(id);
     _prunePages();
     setState(() {});
     if (wasActive) _commitWorkspace();
@@ -796,7 +786,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
     try {
       final exit = await showAppDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           title: const Text('退出哔帆？'),
           content: const Text('确定要退出应用吗？'),
           actions: [
@@ -880,14 +870,29 @@ final class _BiliAppShellState extends State<BiliAppShell>
     _commitWorkspace();
   }
 
-  void _search(String input) {
-    final query = input.trim();
-    if (query.isEmpty) return;
-    final course = CourseAddress.parse(Uri.tryParse(query));
-    context.go(
-      course?.location ??
-          Uri(path: '/search', queryParameters: {'q': query}).toString(),
+  /// 搜索入口：底部导航右侧的常驻按钮、`/search` 页的关键词条都走这里。
+  ///
+  /// 打开的是同一个搜索发现页（输入 + 热搜/历史），提交后回到 `/search?q=`
+  /// 看结果——入口变了，落点与结果页没有变。
+  Future<void> _openSearch() async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final location = _frameTab(context).location;
+    final query = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        fullscreenDialog: Theme.of(context).platform != TargetPlatform.iOS,
+        builder: (context) => UncontrolledProviderScope(
+          container: container,
+          child: SearchDiscoveryPage(
+            // 在结果页改词时带上当前关键词，等于「重开同一个搜索框」。
+            initialQuery: location.path == '/search'
+                ? location.queryParameters['q'] ?? ''
+                : '',
+          ),
+        ),
+      ),
     );
+    if (!mounted || query == null) return;
+    _goSearch(query);
   }
 
   void _selectChannel(HomeChannel channel) {
@@ -1054,7 +1059,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
             destination: previewing ? destination : null,
             child: child,
           ),
-      child: _withBackPreview(context, main),
+      child: _withBackPreview(
+        context,
+        ScrollTopScope(controller: _scrollTop, child: main),
+      ),
     );
     if (windowBuilder == null) return presented;
     final playback = _desktopDual
@@ -1099,11 +1107,12 @@ final class _BiliAppShellState extends State<BiliAppShell>
               .deflate(MediaQuery.paddingOf(context))
               .maxWidth;
           final compact = _usesBottomNavigation(availableWidth);
+          // 底部标签栏只属于一级页面。二级页面（播放、空间、搜索、历史、话题、
+          // 动态详情、专栏等）用页头返回或系统手势离开，不再保留底部导航：
+          // 底栏代表「切换一级入口」，在二级页面上点它只会丢掉当前上下文。
           final bottomNavigation =
               compact &&
-              !tab.isPlayback &&
-              !tab.isProfile &&
-              !tab.hasOwnNavigation &&
+              tab.isRoot &&
               !(_pageBack[tab.id]?.hidesBottomNavigation ?? false);
           final extended = switch (widget.sidebarStyle) {
             SidebarStyle.automatic =>
@@ -1164,15 +1173,22 @@ final class _BiliAppShellState extends State<BiliAppShell>
                   : null,
               // Paint behind the top inset while keeping the workspace inside it.
               frameBuilder: (_, body, featuredBottomCollapsed) =>
-                  MobilePlaybackStatusBar(
-                    enabled: tab.isPlayback || featuredBottomCollapsed,
-                    compactDisplayOnly: !featuredBottomCollapsed,
-                    builder: (_) => SafeArea(
-                      child: Column(
-                        children: [
-                          ...header,
-                          Expanded(child: body),
-                        ],
+                  // 内容在胶囊下方滚动，页面自己算不出被盖住多少；把占位高度
+                  // 交给页面，由滚动容器末尾预留，避免给所有页面加固定空白。
+                  BottomNavigationInset(
+                    height: bottomNavigation
+                        ? _BiliAppShellState._bottomNavigationReserve
+                        : 0,
+                    child: MobilePlaybackStatusBar(
+                      enabled: tab.isPlayback || featuredBottomCollapsed,
+                      compactDisplayOnly: !featuredBottomCollapsed,
+                      builder: (_) => SafeArea(
+                        child: Column(
+                          children: [
+                            ...header,
+                            Expanded(child: body),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1207,27 +1223,28 @@ final class _BiliAppShellState extends State<BiliAppShell>
                               enabled: compact,
                               child: ScrollHeaderLayout(
                                 enabled: compact,
-                                header:
-                                    compact &&
-                                        tab.location.path != '/search' &&
-                                        !tab.isPlayback &&
-                                        !tab.isProfile &&
-                                        !tab.hasOwnNavigation &&
-                                        !tab.isMessages &&
-                                        sectionForLocation(
-                                              tab.location,
-                                              compact: _compactChannels,
-                                            ) ==
-                                            WorkspaceSection.home
-                                    ? _tools(context)
+                                // 搜索框移走后顶部只剩头像，空出来的横向空间
+                                // 直接给频道标签：标签行与头像同排，内容整体
+                                // 上移一行。
+                                header: compact && _channelBarInTools(tab)
+                                    ? _tools(
+                                        context,
+                                        navigation: _channelBar(
+                                          context,
+                                          compact: true,
+                                        ),
+                                      )
                                     : const SizedBox.shrink(),
                                 child: WorkspacePageHeader._withHeader(
+                                  // 窄屏首页的频道标签已经在工具行里，不再单独
+                                  // 占一行；其余页面维持「工具行 + 页头」结构。
                                   tab.location.path != '/search' &&
                                           !tab.isPlayback &&
                                           !tab.isProfile &&
                                           !tab.hasOwnNavigation &&
                                           !tab.isMessages &&
-                                          !tab.isFeatured
+                                          !tab.isFeatured &&
+                                          !(compact && _channelBarInTools(tab))
                                       ? LayoutBuilder(
                                           builder: (context, bounds) =>
                                               _navigationHeader(
@@ -1538,6 +1555,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
                         navigate: (location) =>
                             _updatePageLocation(view, location),
                         updateTitle: (title) => _updatePageTitle(view, title),
+                        back: _canGoBack ? _goBack : null,
                         child: TabPagingScope(
                           progress: _pagingFor(view),
                           child: PageBackScope(
@@ -1690,25 +1708,21 @@ final class _BiliAppShellState extends State<BiliAppShell>
   /// The only sidebar toggle: a button at the top of the sidebar itself.
   /// It stays reachable while collapsed because the sidebar keeps a 32dp rail.
   Widget _sidebarInlineToggle(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return IconButton(
-      key: const ValueKey('workspace-sidebar-toggle'),
-      tooltip: _sidebarToggleTooltip(),
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: const Size.square(32),
-        maximumSize: const Size.square(32),
-        padding: EdgeInsets.zero,
-        foregroundColor: colors.onSurfaceVariant,
-        backgroundColor: colors.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
+    final tooltip = _sidebarToggleTooltip();
+    // A single floating control on the navigation layer gets the glass material;
+    // the dense scrolling list behind it stays a plain content surface.
+    return Tooltip(
+      message: tooltip,
+      child: GlassIconButton(
+        key: const ValueKey('workspace-sidebar-toggle'),
+        semanticLabel: tooltip,
+        size: 32,
+        iconSize: 17,
+        shape: GlassIconButtonShape.roundedSquare,
+        borderRadius: 10,
+        onPressed: _toggleSidebar,
+        icon: _sidebarToggleIcon(context, size: 17),
       ),
-      onPressed: _toggleSidebar,
-      icon: _sidebarToggleIcon(context, size: 17),
     );
   }
 
@@ -2012,124 +2026,367 @@ final class _BiliAppShellState extends State<BiliAppShell>
   }) {
     final colors = Theme.of(context).colorScheme;
     final diagnostics = widget.debugTools;
-    // The bar floats over content, so the resting glyphs need the contrast of a
-    // label rather than the muted tint of an inline caption.
+    // 参考图里选中段负责表达状态，图标统一用高对比的前景色，不用主题色抢焦点。
+    final unselected = colors.onSurface.withValues(alpha: 0.82);
+    final selectedColor = highlighted ? colors.onSurface : unselected;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Common tap handling for both the glass bar and the plain fallback.
+    void handleTap(int index) {
+      if (index >= sections.length) {
+        if (diagnostics != null) _openDebugTools(diagnostics);
+        return;
+      }
+      if (index != selectedIndex) {
+        unawaited(VibrationManager.instance.performClick());
+      }
+      onSelect(sections[index]);
+    }
+
+    // 滚动只改变标签文字与回顶按钮，不再让导航整条滑出屏幕。
+    return ValueListenableBuilder<bool>(
+      key: const ValueKey('workspace-bottom-navigation'),
+      valueListenable: _scrollTop.awayFromTop,
+      builder: (context, canScrollToTop, _) {
+        final showLabels = !canScrollToTop;
+        if (widget.glassIntensity == GlassIntensityPreference.off) {
+          return _plainBottomNavigationBar(
+            context,
+            sections: sections,
+            selectedIndex: selectedIndex,
+            highlighted: highlighted,
+            showLabels: showLabels,
+            onTap: handleTap,
+          );
+        }
+
+        // 参考图（带文字状态）实测比例，H 为胶囊高度：项宽 1.566H、圆形
+        // 按钮 H、按钮与胶囊间隙 0.35H、左右外边距各 0.42H。无文字状态按
+        // 要求用 2:1 的项宽。两个状态都由 H 反推，保证总能塞进可用宽度。
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            const labeledAspect = 1.566;
+            const compactAspect = 2.0;
+            const buttonRatio = 1.0;
+            const gapRatio = 0.35;
+            const edgeRatio = 0.42;
+            final tabCount = sections.length + (diagnostics == null ? 0 : 1);
+            // 高度按「所有可隐藏入口都显示」的槽位数反推：设置里关掉精选或
+            // 动态只应让胶囊变短，不能让整条导航长高。开关打开时槽位数不变，
+            // 所以高度恒定、宽度随实际项数收缩。
+            final slotCount =
+                tabCount +
+                (widget.showFeaturedNavigation ? 0 : 1) +
+                (widget.showDynamicNavigation ? 0 : 1);
+            final maxWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : 400.0;
+            double heightFor(double aspect) =>
+                maxWidth /
+                (slotCount * aspect + buttonRatio + gapRatio + edgeRatio * 2);
+            final compactHeight = heightFor(compactAspect)
+                .clamp(34.0, 56.0)
+                .toDouble();
+            final labeledHeight = heightFor(labeledAspect)
+                .clamp(compactHeight, 72.0)
+                .toDouble();
+
+            return TweenAnimationBuilder<double>(
+              // begin 与 end 都取目标：状态在动画中途反转时，补间会从当前进度
+              // 继续，不会跳回起点。同一条进度同时驱动标签与胶囊尺寸，
+              // 两者共用 320ms easeInOutCubic 的主节奏。
+              tween: Tween(
+                begin: canScrollToTop ? 1.0 : 0.0,
+                end: canScrollToTop ? 1.0 : 0.0,
+              ),
+              duration: shouldReduceMotion(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 320),
+              curve: Curves.easeInOutCubic,
+              builder: (context, progress, _) {
+                final t = progress.clamp(0.0, 1.0).toDouble();
+                final labelReveal = 1 - Curves.easeInOutCubic.transform(t);
+                final barHeight =
+                    compactHeight +
+                    (labeledHeight - compactHeight) * labelReveal;
+                final tabWidth =
+                    compactHeight * compactAspect +
+                    (labeledHeight * labeledAspect -
+                            compactHeight * compactAspect) *
+                        labelReveal;
+                final horizontalPadding = barHeight * edgeRatio;
+                final spacing = barHeight * gapRatio;
+                final indicatorVerticalInset = barHeight * 0.09;
+                final iconSize = barHeight * 0.44;
+                final labelFontSize = (barHeight * 0.24)
+                    .clamp(10.0, 13.0)
+                    .toDouble();
+                // 常驻搜索按钮：直径与胶囊等高，间隙由 spacing 让出，和
+                // 参考图一样与胶囊分成两块独立的玻璃。
+                final extraButton = GlassTabBarExtraButton(
+                  icon: Icon(
+                    BiliIcons.search,
+                    size: iconSize,
+                    color: colors.onSurface,
+                  ),
+                  label: '搜索',
+                  onTap: _openSearch,
+                  iconColor: colors.onSurface,
+                  size: barHeight,
+                  placement: GlassExtraButtonPlacement.right,
+                );
+
+                // 胶囊 + 间隙 + 圆按钮 + 两侧外边距作为一个整体居中；项数
+                // 少于基准槽位时整条变短并保持水平居中，而不是把空隙甩给
+                // 某一边。
+                final barWidth =
+                    (tabCount * tabWidth +
+                            spacing +
+                            barHeight * buttonRatio +
+                            horizontalPadding * 2)
+                        .clamp(0.0, maxWidth)
+                        .toDouble();
+                return Center(
+                  heightFactor: 1,
+                  child: SizedBox(
+                    width: barWidth,
+                    child: GlassTabBar.bottom(
+                      tabs: [
+                        for (final section in sections)
+                          GlassTab(
+                            // 文字并进图标子树，才能随同一条进度淡出并收起占位；
+                            // GlassTab.label 是布尔式显示，做不出连续的显隐。
+                            icon: _bottomNavigationItem(
+                              _sectionIcon(section),
+                              label: section.label,
+                              reveal: labelReveal,
+                              iconSize: iconSize,
+                              labelFontSize: labelFontSize,
+                              color: unselected,
+                              key: ValueKey('workspace-bottom-${section.name}'),
+                            ),
+                            activeIcon: _bottomNavigationItem(
+                              _sectionIcon(section, selected: true),
+                              label: section.label,
+                              reveal: labelReveal,
+                              iconSize: iconSize,
+                              labelFontSize: labelFontSize,
+                              color: selectedColor,
+                            ),
+                            semanticLabel: section.label,
+                          ),
+                        if (diagnostics != null)
+                          GlassTab(
+                            icon: _bottomNavigationItem(
+                              diagnostics.icon,
+                              label: diagnostics.label,
+                              reveal: labelReveal,
+                              iconSize: iconSize,
+                              labelFontSize: labelFontSize,
+                              color: unselected,
+                              key: const ValueKey(
+                                'workspace-bottom-debug-tools',
+                              ),
+                            ),
+                            activeIcon: _bottomNavigationItem(
+                              diagnostics.icon,
+                              label: diagnostics.label,
+                              reveal: labelReveal,
+                              iconSize: iconSize,
+                              labelFontSize: labelFontSize,
+                              color: selectedColor,
+                            ),
+                            semanticLabel: diagnostics.label,
+                          ),
+                      ],
+                      selectedIndex: selectedIndex,
+                      showIndicator: highlighted,
+                      magnification: highlighted ? 1.08 : 1,
+                      selectedIconColor: selectedColor,
+                      unselectedIconColor: unselected,
+                      extraButton: extraButton,
+                      // 沿用 Apple 在 iOS 26 模拟器上标定的材质预设。
+                      settings: dark
+                          ? LiquidGlassSettings.ios26Dark
+                          : LiquidGlassSettings.ios26Light,
+                      indicatorSettings: LiquidGlassSettings.ios26Indicator,
+                      indicatorColor: dark
+                          ? const Color(0x24FFFFFF)
+                          : const Color(0xF7EDEFF5),
+                      barHeight: barHeight,
+                      verticalPadding: 0,
+                      barBorderRadius: barHeight / 2,
+                      horizontalPadding: horizontalPadding,
+                      tabWidth: tabWidth,
+                      tabPadding: EdgeInsets.zero,
+                      indicatorExpansion: EdgeInsets.symmetric(
+                        vertical: indicatorVerticalInset,
+                      ),
+                      indicatorBorderRadius:
+                          (barHeight - indicatorVerticalInset * 2) / 2,
+                      iconSize: iconSize,
+                      spacing: spacing,
+                      onTabSelected: handleTap,
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// 「关闭」玻璃效果时的普通材质导航。
+  ///
+  /// 位置、安全区与显隐动画仍由 `GlassScaffold` 的槽位负责；这里只把同一组
+  /// 目的地画成普通 `Material + InkWell`，保持 key、标签、选中色和震动反馈
+  /// 与玻璃形态一致，用户切换强度时导航语义不发生变化。
+  Widget _plainBottomNavigationBar(
+    BuildContext context, {
+    required List<WorkspaceSection> sections,
+    required int selectedIndex,
+    required bool highlighted,
+    required bool showLabels,
+    required void Function(int index) onTap,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final diagnostics = widget.debugTools;
     final unselected = colors.onSurface.withValues(alpha: 0.72);
     final selectedColor = highlighted ? colors.primary : unselected;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // 位置由 GlassScaffold 的 bottomBar 槽位决定：左右贴边、底部贴安全区，SafeArea、
-    // 玻璃层隔离与 z 序都由官方组件负责；底部 8dp 的浮动间隙由 BottomNavigationSlot
-    // 补。这里只把宽度收敛到 400dp——桌面与平板不把胶囊拉成整行。
-    // 绝不能给外层加背景：一旦铺底就是全宽矩形，胶囊会连玻璃一起失去透明与折射。
-    return Center(
-      key: const ValueKey('workspace-bottom-navigation'),
-      heightFactor: 1,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: GlassTabBar.bottom(
-          tabs: [
-            for (final section in sections)
-              GlassTab(
-                // The bar draws its own magnified copy of the selected tab, so
-                // the base row always carries the resting icon and semantic
-                // label; the filled variant rides on the lens.
-                icon: _bottomNavigationIcon(
-                  _sectionIcon(section),
-                  label: section.label,
-                  color: unselected,
-                  key: ValueKey('workspace-bottom-${section.name}'),
+    Widget entry({
+      required IconData icon,
+      required String label,
+      required Key key,
+      required bool selected,
+      required int index,
+    }) => Expanded(
+      child: Semantics(
+        button: true,
+        selected: highlighted && selected,
+        label: label,
+        child: InkWell(
+          key: key,
+          onTap: () => onTap(index),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? selectedColor : unselected,
+              ),
+              if (showLabels)
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: selected ? selectedColor : unselected,
+                  ),
                 ),
-                activeIcon: _bottomNavigationIcon(
-                  _sectionIcon(section, selected: true),
-                  color: selectedColor,
+            ],
+          ),
+        ),
+      ),
+    );
+    return Material(
+      color: colors.surfaceContainerHigh,
+      child: SizedBox(
+        height: showLabels ? 60 : 52,
+        child: Row(
+          children: [
+            for (var i = 0; i < sections.length; i++)
+              entry(
+                icon: _sectionIcon(
+                  sections[i],
+                  selected: highlighted && i == selectedIndex,
                 ),
-                semanticLabel: section.label,
+                label: sections[i].label,
+                key: ValueKey('workspace-bottom-${sections[i].name}'),
+                selected: highlighted && i == selectedIndex,
+                index: i,
               ),
             if (diagnostics != null)
-              GlassTab(
-                icon: _bottomNavigationIcon(
-                  diagnostics.icon,
-                  label: diagnostics.label,
-                  color: unselected,
-                  key: const ValueKey('workspace-bottom-debug-tools'),
-                ),
-                activeIcon: _bottomNavigationIcon(
-                  diagnostics.icon,
-                  color: selectedColor,
-                ),
-                semanticLabel: diagnostics.label,
+              entry(
+                icon: diagnostics.icon,
+                label: diagnostics.label,
+                key: const ValueKey('workspace-bottom-debug-tools'),
+                selected: false,
+                index: sections.length,
               ),
+            // 与玻璃形态保持同一组入口：右侧常驻搜索按钮。
+            SizedBox(
+              width: 52,
+              child: IconButton(
+                key: const ValueKey('workspace-bottom-search'),
+                onPressed: _openSearch,
+                tooltip: '搜索',
+                icon: Icon(BiliIcons.search, size: 20, color: unselected),
+              ),
+            ),
           ],
-          selectedIndex: selectedIndex,
-          showIndicator: highlighted,
-          magnification: highlighted ? 1.16 : 1,
-          selectedIconColor: selectedColor,
-          unselectedIconColor: unselected,
-          // 沿用 Apple 在 iOS 26 模拟器上标定的预设，不自己编数值；材质跟随应用
-          // 主题而不是系统亮度，强制深/浅色仍然有效。
-          //
-          // 这里额外去掉预设自带的投影：浅色预设带一条 6% 黑色、blur 12、offset
-          // (0, 6) 的外投影。胶囊下方是 scroll region 预留的纯色槽位，投影落在
-          // 纯色底上读不出高度，只会沿胶囊外沿铺出一圈略暗的矩形底板——底部导航
-          // 外部背框就是它。玻璃本体（模糊、饱和度、折射、厚度、边缘高光）完全
-          // 由预设提供，去掉的只有外部投影。
-          settings: dark
-              ? LiquidGlassSettings.ios26Dark
-              : LiquidGlassSettings.ios26Light,
-          // A lifted lens instead of the default luminance-inverted pill: the
-          // indicator should read as a piece of glass raised above the bar, not
-          // as a hole punched through it. The light value is a cool white rather
-          // than pure white so it still separates from a white page, where the
-          // missing specular rim leaves tone as the only cue.
-          indicatorSettings: LiquidGlassSettings.ios26Indicator,
-          indicatorColor: dark
-              ? const Color(0x24FFFFFF)
-              : const Color(0xF7EDEFF5),
-          barHeight: 40,
-          // The capsule is 44dp inside the 52dp slot the scroll region
-          // reserves, so the remaining 8dp stays a floating gap.
-          verticalPadding: 2,
-          barBorderRadius: 22,
-          horizontalPadding: 8,
-          iconSize: 20,
-          onTabSelected: (index) {
-            if (index >= sections.length) {
-              if (diagnostics != null) _openDebugTools(diagnostics);
-              return;
-            }
-            if (index != selectedIndex) {
-              unawaited(VibrationManager.instance.performClick());
-            }
-            onSelect(sections[index]);
-          },
         ),
       ),
     );
   }
 
-  /// A tab icon plus the accessibility label.
+  /// 底部导航项：图标 + 可连续收放的文字。
   ///
-  /// The bar is icon-only, so the label is painted at zero size: it stays in
-  /// the tree for semantics and for the layout metrics the shell tests assert,
-  /// without adding a caption the capsule has no room for.
-  Widget _bottomNavigationIcon(
+  /// 文字不走 `GlassTab.label`（那是布尔式显示，做不出连续动画），而是并进
+  /// 图标子树，由同一条进度同时控制透明度和占位高度；语义交给
+  /// `GlassTab.semanticLabel`，两种形态下读屏结果一致。
+  Widget _bottomNavigationItem(
     IconData icon, {
+    required String label,
+    required double reveal,
+    required double iconSize,
+    required double labelFontSize,
     required Color color,
-    String? label,
     Key? key,
-  }) => SizedBox(
-    key: key,
-    child: Column(
+  }) {
+    final visible = reveal.clamp(0.0, 1.0).toDouble();
+    return Column(
+      key: key,
       mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, size: 20, color: color),
-        if (label != null)
-          ExcludeSemantics(
-            child: Text(label, style: const TextStyle(fontSize: 0, height: 0)),
+        Icon(icon, size: iconSize, color: color),
+        // 高度因子与透明度共用同一条进度：文字不是突然出现/消失，而是淡出时
+        // 同时把占位收干净，胶囊高度才能连续变化。
+        ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: visible,
+            child: Opacity(
+              opacity: visible,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.15),
+                  style: TextStyle(
+                    fontSize: labelFontSize,
+                    height: 1.1,
+                    fontWeight: FontWeight.w500,
+                    color: color,
+                    // 父级 DefaultTextStyle 带了下划线，导航标签必须显式清掉。
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ),
+            ),
           ),
+        ),
       ],
-    ),
-  );
+    );
+  }
 
   Widget _tabStrip(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -2167,15 +2424,20 @@ final class _BiliAppShellState extends State<BiliAppShell>
                     if (!_dualTabs)
                       SizedBox(
                         width: 42,
-                        child: IconButton(
-                          key: const ValueKey('new-workspace-tab'),
-                          tooltip: shortcutHint(
+                        child: Tooltip(
+                          message: shortcutHint(
                             widget.shortcuts,
                             ShortcutAction.newTab,
                             '新建标签页',
                           ),
-                          onPressed: _newTab,
-                          icon: const Icon(Icons.add, size: 18),
+                          child: GlassIconButton(
+                            key: const ValueKey('new-workspace-tab'),
+                            semanticLabel: '新建标签页',
+                            size: 32,
+                            iconSize: 18,
+                            onPressed: _newTab,
+                            icon: const Icon(Icons.add),
+                          ),
                         ),
                       ),
                     Expanded(
@@ -2231,15 +2493,20 @@ final class _BiliAppShellState extends State<BiliAppShell>
     required Key key,
     required Widget child,
     EdgeInsetsGeometry padding = EdgeInsets.zero,
-  }) => ScrollConfiguration(
-    behavior: const SmoothScrollBehavior(horizontalMouseWheel: true),
-    child: SingleChildScrollView(
-      key: key,
-      scrollDirection: Axis.horizontal,
-      padding: padding,
-      child: child,
-    ),
-  );
+    bool fadeEdge = false,
+  }) {
+    final view = ScrollConfiguration(
+      behavior: const SmoothScrollBehavior(horizontalMouseWheel: true),
+      child: SingleChildScrollView(
+        key: key,
+        scrollDirection: Axis.horizontal,
+        padding: padding,
+        child: child,
+      ),
+    );
+    // 行内放不下的标签在右边缘渐隐，提示还能横向滑动。
+    return fadeEdge ? EdgeFade(child: view) : view;
+  }
 
   Widget _tab(BuildContext context, WorkspaceTab tab) {
     final selected = tab.id == _frameTab(context).id;
@@ -2339,6 +2606,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
           : BiliIcons.home,
   };
 
+  /// 是否由工具行承担频道标签（窄屏首页）。
+  ///
+  /// 搜索框移走后工具行只剩头像，空出来的横向空间交给频道标签；这类页面
+  /// 不再单独渲染一行页头，内容整体上移。
+  bool _channelBarInTools(WorkspaceTab tab) =>
+      tab.location.path != '/search' &&
+      !tab.isPlayback &&
+      !tab.isProfile &&
+      !tab.hasOwnNavigation &&
+      !tab.isMessages &&
+      sectionForLocation(tab.location, compact: _compactChannels) ==
+          WorkspaceSection.home;
+
   Widget? _channelBar(BuildContext context, {required bool compact}) {
     final active = _frameTab(context);
     if (active.location.path == '/history' ||
@@ -2380,6 +2660,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
           ).copyWith(minimumSize: WidgetStatePropertyAll(const Size(48, 34)));
           return _horizontalTabs(
             key: const ValueKey('home-channel-strip'),
+            fadeEdge: true,
             padding: equalWidthTabs
                 ? EdgeInsets.zero
                 : const EdgeInsets.symmetric(horizontal: 10),
@@ -2416,6 +2697,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       height: PageTabStyle.barHeight,
       child: _horizontalTabs(
         key: const ValueKey('workspace-live-section-strip'),
+        fadeEdge: true,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: PagingTabStrip<String>(
           tabs: sections,
@@ -2436,14 +2718,76 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  Widget _searchHeader(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => _navigationHeader(
-      context,
-      constraints,
+  /// 搜索页的页面级 header：返回/账号工具条 + 关键词条 + 分类标签。
+  ///
+  /// 只有 `/search` 会通过 [WorkspacePageHeader.wrap] 请求它。关键词条是只读
+  /// 的入口，点它打开与底部搜索按钮同一个搜索发现页，因此结果页改词和首次
+  /// 搜索走的是同一条路径。
+  Widget _searchHeader(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _tools(context, navigation: _searchEntryPill(context)),
       const SearchCategoryBar(),
-      showTools: true,
-    ),
+    ],
   );
+
+  /// 只读关键词条：外观沿用输入框，点击打开搜索发现页。
+  Widget _searchEntryPill(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final query = _frameTab(context).location.queryParameters['q'] ?? '';
+    final hasQuery = query.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Material(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('search-page-entry'),
+          onTap: _openSearch,
+          child: SizedBox(
+            height: 36,
+            child: Row(
+              children: [
+                const SizedBox(width: 12),
+                Icon(
+                  BiliIcons.search,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    hasQuery ? query : '搜索视频、UP 主、番剧',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: hasQuery
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _goSearch(String query) {
+    final target = query.trim();
+    if (target.isEmpty) return;
+    final location = _frameTab(context).location;
+    if (location.path == '/search' &&
+        (location.queryParameters['q'] ?? '') == target) {
+      return;
+    }
+    context.go(Uri(path: '/search', queryParameters: {'q': target}).toString());
+  }
 
   bool _navigationToolsVisible(BuildContext context, {required bool compact}) =>
       switch (sectionForLocation(_frameTab(context).location, compact: false)) {
@@ -2463,11 +2807,16 @@ final class _BiliAppShellState extends State<BiliAppShell>
     bool compact = false,
   }) {
     if (!(showTools ?? _navigationToolsVisible(context, compact: compact))) {
+      // 设置页把返回键放进了自己的标题行（与标题、恢复默认、导出同一行），
+      // 这里不再补一行只有箭头的空行。
       if (navigation == null &&
           (_dualTabs || _singlePage) &&
           widget.windowControlsBuilder == null &&
           _frameShowsBack(context) &&
-          _frameTab(context).location.path != '/me') {
+          !const {
+            '/me',
+            '/settings',
+          }.contains(_frameTab(context).location.path)) {
         return SizedBox(
           key: const ValueKey('workspace-page-back-header'),
           height: 42,
@@ -2505,34 +2854,40 @@ final class _BiliAppShellState extends State<BiliAppShell>
     bool inlineNavigation = false,
   }) => SizedBox(
     key: const ValueKey('workspace-common-tools'),
-    child: SearchEntryHeader(
-      key: ValueKey(('search-entry', _frameTab(context).id)),
-      controller: _searchFor(_frameTab(context)),
-      onSearch: _search,
-      navigation: navigation,
-      inlineNavigation: inlineNavigation,
-      leading: Row(
-        mainAxisSize: MainAxisSize.min,
+    height: inlineNavigation ? 46 : 52,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
         children: [
-          if (_frameShowsBack(context) && widget.windowControlsBuilder == null)
-            _backButton(),
-          if (widget.accountBuilder case final builder?) ...[
-            builder(context),
-            const SizedBox(width: 5),
-          ],
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(width: 5),
-          if (_frameTab(context).location.path != '/' &&
-              _frameTab(context).location.path != '/search' &&
-              !_compactChannels) ...[
-            _tool('观看历史', BiliIcons.history, '/history'),
-            _tool('下载', Icons.download_outlined, '/downloads'),
-            _tool('设置', BiliIcons.settings, '/settings'),
-          ],
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_frameShowsBack(context) &&
+                  widget.windowControlsBuilder == null)
+                _backButton(),
+              if (widget.accountBuilder case final builder?) ...[
+                builder(context),
+                const SizedBox(width: 5),
+              ],
+            ],
+          ),
+          if (navigation != null)
+            Expanded(child: navigation)
+          else
+            const Spacer(),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: 5),
+              if (_frameTab(context).location.path != '/' &&
+                  _frameTab(context).location.path != '/search' &&
+                  !_compactChannels) ...[
+                _tool('观看历史', BiliIcons.history, '/history'),
+                _tool('下载', Icons.download_outlined, '/downloads'),
+                _tool('设置', BiliIcons.settings, '/settings'),
+              ],
+            ],
+          ),
         ],
       ),
     ),

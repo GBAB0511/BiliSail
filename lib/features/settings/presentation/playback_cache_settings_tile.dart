@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/ui/app_dialog.dart';
 import '../domain/app_settings.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class PlaybackCacheSettingsTile extends StatelessWidget {
   const PlaybackCacheSettingsTile({
@@ -74,9 +75,8 @@ final class _PlaybackCacheDialogState extends State<_PlaybackCacheDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('播放缓存大小'),
-    scrollable: true,
     content: Form(
       key: _form,
       child: Column(

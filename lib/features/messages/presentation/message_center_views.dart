@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuDivider, GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/user.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/network_avatar.dart';
@@ -12,6 +15,7 @@ import '../application/message_center_controller.dart';
 import '../application/messages_controller.dart';
 import '../domain/message_center_repository.dart';
 import '../domain/message_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 class MessageFansButton extends ConsumerWidget {
   const MessageFansButton({super.key, this.onOpenUser});
@@ -110,65 +114,71 @@ class MessageCenterMoreButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = ref.watch(messageCenterRepositoryProvider) != null;
-    return PopupMenuButton<_CenterAction>(
-      tooltip: '更多消息操作',
-      icon: const Icon(Icons.more_horiz_rounded),
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: _CenterAction.settings,
+    Future<void> act(_CenterAction action) async {
+      switch (action) {
+        case _CenterAction.settings:
+          unawaited(
+            ref.read(messageCenterControllerProvider.notifier).loadSettings(),
+          );
+          await _show(context, '消息设置', const _CenterSettings());
+        case _CenterAction.contacts:
+          await _showPeople(
+            context,
+            ref,
+            MessagePeopleKind.contacts,
+            onOpenUser,
+          );
+        case _CenterAction.up:
+          await _showAssistants(context, ref, MessageAssistantKind.up);
+        case _CenterAction.groups:
+          await _showAssistants(context, ref, MessageAssistantKind.fanGroups);
+        case _CenterAction.refresh:
+          await ref.read(messagesControllerProvider.notifier).refresh();
+        case _CenterAction.clear:
+          await _clearLoaded(context, ref);
+      }
+    }
+
+    return AppGlassMenu(
+      semanticLabel: '更多消息操作',
+      menuWidth: 240,
+      items: [
+        GlassMenuItem(
+          title: '消息设置',
           enabled: enabled,
-          child: const Text('消息设置'),
+          onTap: () => unawaited(act(_CenterAction.settings)),
         ),
-        PopupMenuItem(
-          value: _CenterAction.contacts,
+        GlassMenuItem(
+          title: '通讯录',
           enabled: enabled,
-          child: const Text('通讯录'),
+          onTap: () => unawaited(act(_CenterAction.contacts)),
         ),
-        PopupMenuItem(
-          value: _CenterAction.up,
+        GlassMenuItem(
+          title: 'UP 助手',
           enabled: enabled,
-          child: const Text('UP 助手'),
+          onTap: () => unawaited(act(_CenterAction.up)),
         ),
-        PopupMenuItem(
-          value: _CenterAction.groups,
+        GlassMenuItem(
+          title: '粉丝团助手',
           enabled: enabled,
-          child: const Text('粉丝团助手'),
+          onTap: () => unawaited(act(_CenterAction.groups)),
         ),
-        const PopupMenuDivider(),
-        const PopupMenuItem(
-          value: _CenterAction.refresh,
-          child: Text('重新加载消息'),
+        const GlassMenuDivider(),
+        GlassMenuItem(
+          title: '重新加载消息',
+          onTap: () => unawaited(act(_CenterAction.refresh)),
         ),
-        PopupMenuItem(
-          value: _CenterAction.clear,
+        GlassMenuItem(
+          title: '清空已加载的私信会话',
           enabled: enabled,
-          child: const Text('清空已加载的私信会话'),
+          onTap: () => unawaited(act(_CenterAction.clear)),
         ),
       ],
-      onSelected: (action) async {
-        switch (action) {
-          case _CenterAction.settings:
-            unawaited(
-              ref.read(messageCenterControllerProvider.notifier).loadSettings(),
-            );
-            await _show(context, '消息设置', const _CenterSettings());
-          case _CenterAction.contacts:
-            await _showPeople(
-              context,
-              ref,
-              MessagePeopleKind.contacts,
-              onOpenUser,
-            );
-          case _CenterAction.up:
-            await _showAssistants(context, ref, MessageAssistantKind.up);
-          case _CenterAction.groups:
-            await _showAssistants(context, ref, MessageAssistantKind.fanGroups);
-          case _CenterAction.refresh:
-            await ref.read(messagesControllerProvider.notifier).refresh();
-          case _CenterAction.clear:
-            await _clearLoaded(context, ref);
-        }
-      },
+      triggerBuilder: (context, toggle) => IconButton(
+        onPressed: toggle,
+        tooltip: '更多消息操作',
+        icon: const Icon(Icons.more_horiz_rounded),
+      ),
     );
   }
 }
@@ -295,10 +305,11 @@ class _AccountDialog extends ConsumerWidget {
         });
       }
     });
-    return AlertDialog(
+    return AppAlertDialog(
       title: Text(title),
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 576),
       content: SizedBox(width: 520, height: 500, child: child),
       actions: [
         TextButton(
@@ -932,7 +943,7 @@ Future<bool> _confirm(
 ) async =>
     await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: Text(title),
         content: Text(message),
         actions: [

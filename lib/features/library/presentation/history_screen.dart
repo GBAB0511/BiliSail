@@ -19,6 +19,7 @@ import '../../../shared/ui/workspace_link.dart';
 import 'history_content_card.dart';
 import '../application/library_controller.dart';
 import '../domain/library_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key, this.showHeading = true});
@@ -62,8 +63,7 @@ final class HistoryScreen extends ConsumerStatefulWidget {
     final epoch = ref.read(sessionEpochProvider)();
     final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
+      builder: (context) => AppAlertDialog(
         title: const Text('清空观看历史？'),
         content: const Text(
           '将清空当前账号在所有设备上的全部云端观看历史，包括视频、影视、直播、专栏和课程等记录。此操作无法撤销。',
@@ -166,14 +166,11 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           !history.writeBusy,
       contentVersion: history.items,
       onLoadMore: controller.loadMore,
-      onRefresh: controller.refresh,
-      refreshTooltip: '刷新云端观看历史',
       builder: (scrollController) => AppRefreshIndicator(
-        onRefresh: () =>
-            refreshOrThrow(
-              controller.refresh,
-              () => ref.read(historyProvider).pageError,
-            ),
+        onRefresh: () => refreshOrThrow(
+          controller.refresh,
+          () => ref.read(historyProvider).pageError,
+        ),
         child: CustomScrollView(
           controller: scrollController,
           physics: const AlwaysScrollableScrollPhysics(),

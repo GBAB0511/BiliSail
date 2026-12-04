@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/ui/app_dialog.dart';
 import 'video_grid_breakpoint_editor.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 class ResponsiveLayoutSettingsControls extends StatelessWidget {
   const ResponsiveLayoutSettingsControls({
@@ -169,9 +170,8 @@ class _BreakpointDialogState extends State<_BreakpointDialog> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
-    child: AlertDialog(
+    child: AppAlertDialog(
       title: Text(widget.title),
-      scrollable: true,
       content: SizedBox(
         width: widget.grid ? 560 : 420,
         child: Form(

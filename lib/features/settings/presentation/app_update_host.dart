@@ -9,6 +9,7 @@ import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/app_network_image.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../application/app_update_controller.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 /// Process-level prompt host: independent of the selected workspace tab.
 final class AppUpdateHost extends ConsumerStatefulWidget {
@@ -81,8 +82,9 @@ final class _AppUpdateHostState extends ConsumerState<AppUpdateHost> {
     try {
       final openRelease = await showAppDialog<bool>(
         context: dialogContext,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           title: Text('发现新版本 ${release.version.label}'),
+          constraints: const BoxConstraints(minWidth: 280, maxWidth: 536),
           content: SizedBox(
             width: 480,
             child: SingleChildScrollView(

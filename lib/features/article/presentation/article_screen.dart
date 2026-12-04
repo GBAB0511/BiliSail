@@ -3,12 +3,15 @@ import '../../../shared/ui/workspace_link.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/presentation/public_image_variant.dart';
 import '../../../domain/app_failure.dart';
 import '../../../domain/article_address.dart';
 import '../../../domain/user.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/app_network_image.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/dynamic_post_menu.dart';
@@ -83,44 +86,41 @@ final class ArticleScreen extends ConsumerWidget {
           onPressed: () => onOpenWeb(url),
           icon: const Icon(Icons.open_in_new_outlined),
         ),
-        PopupMenuButton<String>(
-          tooltip: '更多操作',
-          onSelected: (value) async {
-            switch (value) {
-              case 'copy':
+        AppGlassMenu(
+          semanticLabel: '更多操作',
+          menuWidth: 200,
+          items: [
+            GlassMenuItem(
+              title: '复制链接',
+              onTap: () async {
                 try {
                   await Clipboard.setData(ClipboardData(text: url.toString()));
                   if (context.mounted) showAppNotice(context, '专栏链接已复制');
                 } on PlatformException {
                   if (context.mounted) showAppNotice(context, '复制失败，请重试');
                 }
-              case 'message':
-                if (post != null) {
+              },
+            ),
+            if (canMessage)
+              GlassMenuItem(
+                title: '分享至消息',
+                enabled: !messageBusy,
+                onTap: () async {
                   await sharePostToMessage(
                     context,
                     ref,
                     post,
                     onLogin: onLogin,
                   );
-                }
-              case 'refresh':
-                refresh();
-            }
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'copy', child: Text('复制链接')),
-            if (canMessage)
-              PopupMenuItem(
-                value: 'message',
-                enabled: !messageBusy,
-                child: const Text('分享至消息'),
+                },
               ),
-            PopupMenuItem(
-              value: 'refresh',
-              enabled: !saving,
-              child: const Text('刷新'),
-            ),
+            GlassMenuItem(title: '刷新', enabled: !saving, onTap: refresh),
           ],
+          triggerBuilder: (context, toggle) => IconButton(
+            onPressed: toggle,
+            tooltip: '更多操作',
+            icon: const Icon(Icons.more_vert),
+          ),
         ),
       ],
     ];

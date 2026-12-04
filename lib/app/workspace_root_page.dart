@@ -8,8 +8,7 @@ enum WorkspaceRootSection {
   featured('/featured'),
   account('/me'),
   messages('/messages'),
-  downloads('/downloads'),
-  settings('/settings');
+  downloads('/downloads');
 
   const WorkspaceRootSection(this.path);
   final String path;
@@ -35,7 +34,6 @@ class WorkspaceRootPage extends StatefulWidget {
     required this.accountBuilder,
     required this.messagesBuilder,
     required this.downloadsBuilder,
-    required this.settingsBuilder,
   });
 
   final Uri location;
@@ -44,7 +42,6 @@ class WorkspaceRootPage extends StatefulWidget {
   final WorkspaceRootBuilder accountBuilder;
   final WorkspaceRootBuilder messagesBuilder;
   final WorkspaceRootBuilder downloadsBuilder;
-  final WorkspaceRootBuilder settingsBuilder;
 
   @override
   State<WorkspaceRootPage> createState() => _WorkspaceRootPageState();
@@ -70,7 +67,6 @@ class _WorkspaceRootPageState extends State<WorkspaceRootPage> {
       context,
       location,
     ),
-    WorkspaceRootSection.settings => widget.settingsBuilder(context, location),
   };
 
   Widget _retained({

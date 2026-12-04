@@ -10,6 +10,7 @@ import '../application/download_controller.dart';
 import '../domain/download_models.dart';
 import 'download_destination_dialog.dart';
 import 'downloads_screen.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 Future<void> showDownloadDialog(
   BuildContext context, {
@@ -229,8 +230,9 @@ final class _DownloadDialogState extends ConsumerState<DownloadDialog> {
         .where(audioOptions.contains)
         .firstOrNull;
     final output = canMerge ? _output : DownloadOutput.separate;
-    return AlertDialog(
+    return AppAlertDialog(
       title: const Text('下载视频'),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 596),
       content: SizedBox(
         width: 540,
         child: ConstrainedBox(

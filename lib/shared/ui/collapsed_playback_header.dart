@@ -1,3 +1,4 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'playback_navigation.dart';
@@ -95,39 +96,59 @@ class CollapsedPlaybackOverlay extends StatelessWidget {
           child: NavigationToolbar(
             middleSpacing: 4,
             leading: navigation != null && navigation.showInPlayer
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: '返回',
-                        onPressed: () => onNavigate(navigation.onBack),
+                ? GlassButtonGroup.icons(
+                    borderRadius: 18,
+                    iconSize: 20,
+                    itemPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    items: [
+                      GlassButtonGroupItem(
                         icon: const Icon(Icons.arrow_back_rounded),
+                        label: '返回',
+                        onTap: () => onNavigate(navigation.onBack),
                       ),
-                      IconButton(
-                        tooltip: '回到主页',
-                        onPressed: () => onNavigate(navigation.onHome),
+                      GlassButtonGroupItem(
                         icon: const Icon(Icons.home_outlined),
+                        label: '回到主页',
+                        onTap: () => onNavigate(navigation.onHome),
                       ),
                     ],
                   )
                 : null,
-            middle: TextButton.icon(
-              onPressed: onPlay,
-              icon: Icon(
-                action == CollapsedPlaybackAction.replay
-                    ? Icons.replay_rounded
-                    : Icons.play_arrow_rounded,
-              ),
-              label: Text(
-                action.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            middle: GlassButton.custom(
+              label: action.label,
+              height: 40,
+              // Several controls share one row: keep the liquid coupling subtle.
+              stretch: 0.15,
+              onTap: onPlay,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    action == CollapsedPlaybackAction.replay
+                        ? Icons.replay_rounded
+                        : Icons.play_arrow_rounded,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    action.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ],
               ),
             ),
-            trailing: IconButton(
-              tooltip: '更多播放选项',
-              onPressed: onMore,
-              icon: const Icon(Icons.more_horiz),
+            trailing: Tooltip(
+              message: '更多播放选项',
+              child: GlassIconButton(
+                semanticLabel: '更多播放选项',
+                size: 40,
+                onPressed: onMore,
+                icon: const Icon(Icons.more_horiz),
+              ),
             ),
           ),
         ),

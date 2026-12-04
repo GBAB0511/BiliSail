@@ -1,7 +1,10 @@
 import '../../../domain/user.dart';
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem, GlassMenuController;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/video_card.dart';
 import '../../../domain/video.dart';
 import '../../../shared/ui/app_cover_image.dart';
@@ -90,7 +93,9 @@ final class FavoriteFolderCard extends StatefulWidget {
 }
 
 final class _FavoriteFolderCardState extends State<FavoriteFolderCard> {
-  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+  /// 长按卡片与右上角按钮打开同一个菜单；玻璃菜单没有 `showButtonMenu`，
+  /// 改由控制器直接开合。
+  final _menuController = GlassMenuController();
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +110,7 @@ final class _FavoriteFolderCardState extends State<FavoriteFolderCard> {
                 (widget.onUnsubscribe != null ||
                     widget.onEdit != null ||
                     widget.onDelete != null)
-            ? () => _menuKey.currentState?.showButtonMenu()
+            ? _menuController.open
             : null,
         borderRadius: BorderRadius.circular(6),
         child: Column(
@@ -191,73 +196,55 @@ final class _FavoriteFolderCardState extends State<FavoriteFolderCard> {
                 if (widget.onUnsubscribe != null ||
                     widget.onEdit != null ||
                     widget.onDelete != null)
-                  PopupMenuButton<String>(
-                    key: _menuKey,
-                    tooltip: widget.unsubscribing
+                  AppGlassMenu(
+                    controller: _menuController,
+                    semanticLabel: widget.unsubscribing
                         ? widget.onDelete != null
                               ? '删除中'
                               : '取消订阅中'
                         : '更多操作',
-                    enabled: !widget.unsubscribing,
-                    padding: EdgeInsets.zero,
-                    iconSize: 20,
-                    iconColor: scheme.onSurfaceVariant,
-                    style: IconButton.styleFrom(
-                      fixedSize: const Size(32, 28),
-                      minimumSize: const Size(32, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    constraints: const BoxConstraints(
-                      minWidth: 140,
-                      maxWidth: 240,
-                    ),
-                    position: PopupMenuPosition.under,
-                    color: scheme.surface,
-                    surfaceTintColor: Colors.transparent,
-                    elevation: 3,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      side: BorderSide(
-                        color: scheme.outlineVariant.withValues(alpha: .6),
-                      ),
-                    ),
-                    icon: widget.unsubscribing
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.more_vert),
-                    onSelected: (action) {
-                      if (action == 'edit') widget.onEdit?.call();
-                      if (action == 'unsubscribe') widget.onUnsubscribe?.call();
-                      if (action == 'delete') widget.onDelete?.call();
-                    },
-                    itemBuilder: (_) => [
+                    menuWidth: 200,
+                    items: [
                       if (widget.onDelete != null)
-                        const PopupMenuItem(
-                          value: 'delete',
-                          padding: EdgeInsets.symmetric(horizontal: 24),
-                          child: Text('删除收藏夹'),
+                        GlassMenuItem(
+                          title: '删除收藏夹',
+                          enabled: !widget.unsubscribing,
+                          onTap: () => widget.onDelete?.call(),
                         ),
                       if (widget.onEdit != null)
-                        PopupMenuItem(
-                          value: 'edit',
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Text(
-                            '编辑信息',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
+                        GlassMenuItem(
+                          title: '编辑信息',
+                          enabled: !widget.unsubscribing,
+                          onTap: () => widget.onEdit?.call(),
                         ),
                       if (widget.onUnsubscribe != null)
-                        PopupMenuItem(
-                          value: 'unsubscribe',
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Text(
-                            '取消订阅',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
+                        GlassMenuItem(
+                          title: '取消订阅',
+                          enabled: !widget.unsubscribing,
+                          onTap: () => widget.onUnsubscribe?.call(),
                         ),
                     ],
+                    triggerBuilder: (context, toggle) => IconButton(
+                      onPressed: widget.unsubscribing ? null : toggle,
+                      tooltip: widget.unsubscribing
+                          ? widget.onDelete != null
+                                ? '删除中'
+                                : '取消订阅中'
+                          : '更多操作',
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size(32, 28),
+                        minimumSize: const Size(32, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: scheme.onSurfaceVariant,
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: widget.unsubscribing
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.more_vert),
+                    ),
                   ),
               ],
             ),

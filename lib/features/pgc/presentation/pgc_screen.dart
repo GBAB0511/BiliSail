@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bili_player/bili_player.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/content_link.dart';
+import '../../../shared/ui/app_glass_menu.dart';
 import '../../../shared/ui/content_link_scope.dart';
 
 import '../../../core/input/input_stroke.dart';
@@ -572,35 +575,38 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
     PgcEpisode? episode,
     VoidCallback toggleInfo,
   ) {
-    return PopupMenuButton<String>(
-      tooltip: '更多$_kind操作',
-      onSelected: (action) {
-        if (action == 'download') {
-          widget.onDownload?.call(season, episode);
-        } else if (action == 'refresh') {
-          unawaited(_reload());
-        } else if (action == 'copy') {
-          final url = widget.course
-              ? CourseAddress(
-                  episode?.episodeId ?? season.seasonId,
-                  season: episode == null,
-                ).webUrl
-              : episode == null
-              ? 'https://www.bilibili.com/bangumi/play/ss${_locator.seasonId?.value ?? ''}'
-              : 'https://www.bilibili.com/bangumi/play/ep${episode.episodeId}';
-          unawaited(_copyLink(context, url));
-        } else if (action == 'collapse') {
-          toggleInfo();
-        }
-      },
-      itemBuilder: (context) => [
+    return AppGlassMenu(
+      semanticLabel: '更多$_kind操作',
+      menuWidth: 200,
+      items: [
         if (widget.onDownload != null)
-          const PopupMenuItem(value: 'download', child: Text('下载剧集')),
-        PopupMenuItem(value: 'refresh', child: Text('刷新$_kind详情')),
+          GlassMenuItem(
+            title: '下载剧集',
+            onTap: () => widget.onDownload?.call(season, episode),
+          ),
+        GlassMenuItem(title: '刷新$_kind详情', onTap: () => unawaited(_reload())),
         if (episode != null || _locator.seasonId != null)
-          const PopupMenuItem(value: 'copy', child: Text('复制播放链接')),
-        PopupMenuItem(value: 'collapse', child: Text('收起$_kind信息')),
+          GlassMenuItem(
+            title: '复制播放链接',
+            onTap: () {
+              final url = widget.course
+                  ? CourseAddress(
+                      episode?.episodeId ?? season.seasonId,
+                      season: episode == null,
+                    ).webUrl
+                  : episode == null
+                  ? 'https://www.bilibili.com/bangumi/play/ss${_locator.seasonId?.value ?? ''}'
+                  : 'https://www.bilibili.com/bangumi/play/ep${episode.episodeId}';
+              unawaited(_copyLink(context, url));
+            },
+          ),
+        GlassMenuItem(title: '收起$_kind信息', onTap: toggleInfo),
       ],
+      triggerBuilder: (context, toggle) => IconButton(
+        onPressed: toggle,
+        tooltip: '更多$_kind操作',
+        icon: const Icon(Icons.more_vert),
+      ),
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/playback_rates.dart';
 import 'app_dialog.dart';
+import 'app_alert_dialog.dart';
 
 class PlaybackRateOptionsSetting extends StatefulWidget {
   const PlaybackRateOptionsSetting({
@@ -140,7 +141,7 @@ class _AddPlaybackRateDialogState extends State<_AddPlaybackRateDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: const Text('添加倍速'),
     content: SingleChildScrollView(
       child: Form(

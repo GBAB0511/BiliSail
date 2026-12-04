@@ -113,8 +113,6 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
               result.pageError,
             ),
             onLoadMore: controller.loadMore,
-            onRefresh: result.query.isEmpty ? null : controller.refresh,
-            refreshTooltip: '刷新搜索结果',
             builder: (scrollController) => CustomScrollView(
               controller: scrollController,
               slivers: [

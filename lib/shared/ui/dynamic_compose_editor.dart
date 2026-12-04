@@ -1,3 +1,5 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMenuItem;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,11 +9,13 @@ import '../../features/dynamic/application/dynamic_composer_controller.dart';
 import '../../features/dynamic/domain/dynamic_composer_repository.dart';
 import '../../features/dynamic/domain/dynamic_draft.dart';
 import 'app_dialog.dart';
+import 'app_glass_menu.dart';
 import 'app_notice.dart';
 import 'dynamic_publish_forms.dart';
 import 'dynamic_image_editor.dart';
 import 'app_network_image.dart';
 import 'image_viewer.dart';
+import 'app_alert_dialog.dart';
 
 class DynamicComposeDialog extends ConsumerStatefulWidget {
   const DynamicComposeDialog({super.key});
@@ -417,24 +421,35 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                                         Positioned(
                                           bottom: 0,
                                           right: 0,
-                                          child: PopupMenuButton<int>(
-                                            tooltip: '调整图片${i + 1}顺序',
-                                            enabled: enabled,
-                                            icon: const Icon(Icons.swap_horiz),
-                                            onSelected: (d) =>
-                                                controller.moveImage(i, d),
-                                            itemBuilder: (_) => [
+                                          child: AppGlassMenu(
+                                            semanticLabel: '调整图片${i + 1}顺序',
+                                            menuWidth: 140,
+                                            items: [
                                               if (i > 0)
-                                                const PopupMenuItem(
-                                                  value: -1,
-                                                  child: Text('前移'),
+                                                GlassMenuItem(
+                                                  title: '前移',
+                                                  enabled: enabled,
+                                                  onTap: () => controller
+                                                      .moveImage(i, -1),
                                                 ),
                                               if (i + 1 < state.images.length)
-                                                const PopupMenuItem(
-                                                  value: 1,
-                                                  child: Text('后移'),
+                                                GlassMenuItem(
+                                                  title: '后移',
+                                                  enabled: enabled,
+                                                  onTap: () => controller
+                                                      .moveImage(i, 1),
                                                 ),
                                             ],
+                                            triggerBuilder: (context, toggle) =>
+                                                IconButton(
+                                                  onPressed: enabled
+                                                      ? toggle
+                                                      : null,
+                                                  tooltip: '调整图片${i + 1}顺序',
+                                                  icon: const Icon(
+                                                    Icons.swap_horiz,
+                                                  ),
+                                                ),
                                           ),
                                         ),
                                       ],
@@ -476,61 +491,85 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          PopupMenuButton<DynamicReplyPolicy>(
-                            enabled: enabled,
-                            tooltip: '评论权限',
-                            onSelected: (p) => controller.setOptions(
-                              DynamicPublishOptions(
-                                replyPolicy: p,
-                                onlySelf: options.onlySelf,
-                                publishAt: options.publishAt,
-                              ),
-                            ),
-                            itemBuilder: (_) => [
+                          AppGlassMenu(
+                            semanticLabel: '评论权限',
+                            menuWidth: 180,
+                            items: [
                               for (final p in DynamicReplyPolicy.values)
-                                PopupMenuItem(
-                                  value: p,
-                                  child: Text(_replyLabel(p)),
+                                glassMenuChoice(
+                                  context,
+                                  title: _replyLabel(p),
+                                  selected: p == options.replyPolicy,
+                                  enabled: enabled,
+                                  onTap: () => controller.setOptions(
+                                    DynamicPublishOptions(
+                                      replyPolicy: p,
+                                      onlySelf: options.onlySelf,
+                                      publishAt: options.publishAt,
+                                    ),
+                                  ),
                                 ),
                             ],
-                            child: Chip(
-                              avatar: const Icon(
-                                Icons.chat_bubble_outline,
-                                size: 18,
-                              ),
-                              label: Text(_replyLabel(options.replyPolicy)),
-                            ),
+                            triggerBuilder: (context, toggle) =>
+                                GestureDetector(
+                                  onTap: enabled ? toggle : null,
+                                  child: Chip(
+                                    avatar: const Icon(
+                                      Icons.chat_bubble_outline,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      _replyLabel(options.replyPolicy),
+                                    ),
+                                  ),
+                                ),
                           ),
-                          PopupMenuButton<bool>(
-                            enabled: enabled,
-                            tooltip: '可见范围',
-                            onSelected: (v) => controller.setOptions(
-                              DynamicPublishOptions(
-                                replyPolicy: options.replyPolicy,
-                                onlySelf: v,
-                                publishAt: v ? null : options.publishAt,
+                          AppGlassMenu(
+                            semanticLabel: '可见范围',
+                            menuWidth: 180,
+                            items: [
+                              glassMenuChoice(
+                                context,
+                                title: '所有人可见',
+                                selected: !options.onlySelf,
+                                enabled: enabled,
+                                onTap: () => controller.setOptions(
+                                  DynamicPublishOptions(
+                                    replyPolicy: options.replyPolicy,
+                                    onlySelf: false,
+                                    publishAt: options.publishAt,
+                                  ),
+                                ),
                               ),
-                            ),
-                            itemBuilder: (_) => [
-                              const PopupMenuItem(
-                                value: false,
-                                child: Text('所有人可见'),
-                              ),
-                              PopupMenuItem(
-                                value: true,
-                                enabled: options.publishAt == null,
-                                child: const Text('仅自己可见'),
+                              glassMenuChoice(
+                                context,
+                                title: '仅自己可见',
+                                selected: options.onlySelf,
+                                enabled: enabled && options.publishAt == null,
+                                onTap: () => controller.setOptions(
+                                  DynamicPublishOptions(
+                                    replyPolicy: options.replyPolicy,
+                                    onlySelf: true,
+                                    publishAt: null,
+                                  ),
+                                ),
                               ),
                             ],
-                            child: Chip(
-                              avatar: Icon(
-                                options.onlySelf
-                                    ? Icons.lock_outline
-                                    : Icons.public,
-                                size: 18,
-                              ),
-                              label: Text(options.onlySelf ? '仅自己可见' : '所有人可见'),
-                            ),
+                            triggerBuilder: (context, toggle) =>
+                                GestureDetector(
+                                  onTap: enabled ? toggle : null,
+                                  child: Chip(
+                                    avatar: Icon(
+                                      options.onlySelf
+                                          ? Icons.lock_outline
+                                          : Icons.public,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      options.onlySelf ? '仅自己可见' : '所有人可见',
+                                    ),
+                                  ),
+                                ),
                           ),
                           if (options.publishAt case final date?)
                             InputChip(
@@ -580,7 +619,7 @@ class _DynamicComposeDialogState extends ConsumerState<DynamicComposeDialog> {
                         TextButton(
                           onPressed: () async {
                             final confirmed = await _choose<bool>(
-                              (context) => AlertDialog(
+                              (context) => AppAlertDialog(
                                 title: const Text('确认发布结果'),
                                 content: const SingleChildScrollView(
                                   child: Text(

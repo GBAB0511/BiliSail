@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/favorite_folder_controller.dart';
 import '../domain/favorite_folder_repository.dart';
+import '../../../shared/ui/app_alert_dialog.dart';
 
 final class FavoriteFolderEditDialog extends ConsumerStatefulWidget {
   const FavoriteFolderEditDialog({super.key, required this.target});
@@ -75,9 +76,9 @@ final class _FavoriteFolderEditDialogState
         !state.uncertain;
     return PopScope(
       canPop: !state.busy,
-      child: AlertDialog(
+      child: AppAlertDialog(
         title: const Text('编辑收藏夹'),
-        scrollable: true,
+        constraints: const BoxConstraints(minWidth: 280, maxWidth: 476),
         content: SizedBox(
           width: 420,
           child: Form(

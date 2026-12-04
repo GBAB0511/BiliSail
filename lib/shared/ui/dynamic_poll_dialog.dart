@@ -8,6 +8,7 @@ import 'app_dialog.dart';
 import 'app_network_image.dart';
 import 'dynamic_publish_forms.dart';
 import 'image_viewer.dart';
+import 'app_alert_dialog.dart';
 
 Future<void> showDynamicPollDialog(
   BuildContext context,
@@ -232,7 +233,7 @@ class _DynamicPollDialogState extends ConsumerState<DynamicPollDialog> {
               onPressed: () async {
                 final confirmed = await showAppDialog<bool>(
                   context: context,
-                  builder: (context) => AlertDialog(
+                  builder: (context) => AppAlertDialog(
                     title: const Text('确认投票结果'),
                     content: const Text('刷新后尚未查到已投记录。请确认这次投票没有成功，再解除重试限制。'),
                     actions: [
