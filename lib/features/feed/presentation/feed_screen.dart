@@ -567,7 +567,10 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
                   onRefresh: _refreshFeed,
                   refreshTooltip: '刷新视频',
                   builder: (scrollController) => AppRefreshIndicator(
-                    onRefresh: _refreshFeed,
+                    onRefresh: () => refreshOrThrow(
+                      _refreshFeed,
+                      () => ref.read(feedControllerProvider).pageError,
+                    ),
                     child: CustomScrollView(
                       key: PageStorageKey('feed-${channel.name}'),
                       controller: scrollController,

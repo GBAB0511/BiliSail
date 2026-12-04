@@ -1,5 +1,4 @@
 import '../../../domain/user.dart';
-import 'dynamic_link.dart';
 
 final class DynamicPollOption {
   const DynamicPollOption({
@@ -48,9 +47,4 @@ final class DynamicPollFollowee {
   final String name;
   final List<int> votes;
   final Uri? avatar;
-}
-
-/// Only recognized official vote pages open the native poll dialog.
-String? dynamicPollIdFromUri(Uri uri) {
-  return dynamicPollId(uri);
 }

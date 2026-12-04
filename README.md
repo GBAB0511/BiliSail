@@ -198,30 +198,21 @@ tool/                     # 检查、原生测试与构建打包脚本
 
 ### 检查与调试
 
-根应用与四个包的格式、静态分析和离线测试：
+根应用与四个包的格式、静态分析与打包边界检查：
 
 ```powershell
-.\tool\check.ps1
+.\tool\check.ps1 -Stage Lint
 ```
 
-Windows 原生受控媒体与安全存储测试：
+游客公开 API 只读烟测：
 
 ```powershell
-.\tool\test-windows-media.ps1
-```
-
-显式运行游客公开 API 与媒体 CDN 烟测：
-
-```powershell
-.\tool\test-windows-media.ps1 -Online
-
-# 纯 Dart API 只读烟测
 Push-Location packages\bili_api
 dart run tool\live_smoke.dart
 Pop-Location
 ```
 
-正常测试使用 fake transport、repository、player 和人工生成的媒体，无需真实账号。播放诊断保存在本机应用数据目录的 `logs` 下，限制容量并过滤账号、请求头和媒体 URL，不自动上传；路径与排查方法见[播放错误排查](docs/validation/native-playback-errors.md)。
+单元与集成测试目录已于 2026-12-03 移除，`tool/check.ps1` 的 RootTests／PackageTests 阶段停用；`tool/test-windows-*.ps1` 等依赖 `integration_test` 用例的手动脚本当前不可直接运行。播放诊断保存在本机应用数据目录的 `logs` 下，限制容量并过滤账号、请求头和媒体 URL，不自动上传；路径与排查方法见[播放错误排查](docs/validation/native-playback-errors.md)。
 
 ### 文档入口
 

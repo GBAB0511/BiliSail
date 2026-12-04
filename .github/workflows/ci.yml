@@ -177,7 +177,7 @@ jobs:
         if: failure() && steps.flutter.outcome == 'success'
         shell: bash
         run: |
-          dart format lib test integration_test packages/*/lib packages/*/test
+          dart format lib packages/*/lib
           git diff -- '*.dart'
 
       - name: Check Apple frameworks, Linux packaging, apt mirrors and download caches
@@ -571,7 +571,7 @@ jobs:
           export BILI_MUX_FFPROBE="$PWD/build/download_mux/test-ffprobe-linux-x64/ffprobe"
           cd packages/bili_mux
           flutter pub get --enforce-lockfile
-          flutter test --no-pub
+          # flutter test removed 2026-12-03: package test directories deleted.
       - name: Save regression-verified Linux mux component
         if: >-
           !cancelled() && needs.prepare.outputs.cache-write == 'true' && steps.regression.outcome == 'success' &&

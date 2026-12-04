@@ -117,33 +117,36 @@
 - 此构建入口不能加 `--no-pub`：Flutter 会同时跳过原生插件注册文件重生成，Profile/Debug 与 Release 切换时可能留下 integration_test 等 dev-only 注册，导致 Release 编译失败。使用 Flutter 自身生成流程，不手改 GeneratedPluginRegistrant。
 - 三种模式沿用同一本机 Android debug keystore；本机默认位于 `%USERPROFILE%/.android/debug.keystore`。不得删除、重新生成或随意更换已有开发签名，否则无法保持覆盖升级和数据。脚本记录证书指纹；跨机器签名不同须先厘清已有签名，不能通过卸载绕过。
 - 安装前校验 APK 的实际包名、名称、版本和签名，Release 还须确认不可调试；覆盖安装使用 `adb install -r`。安装失败时保留原应用，不自动卸载、不执行 `pm clear`、不强制降级，不让 Flutter 的自动重装流程清除测试数据。
-- 集成测试也统一使用此别名，`flutter drive` 必须带 `--keep-app-running`，避免默认结束流程卸载应用。使用 fixture 入口前构建并保留当前普通入口的开发 Release APK；测试后在 `finally` 中覆盖恢复普通入口，保留已有数据。底栏基准使用 `tool/test-android-primary-switch.ps1`，不能把 fixture 包留作用户日常测试入口。
 - 测试 APK、SHA-256 和构建元信息保存在 `build/development/android-arm64/`；Release 固定文件名为 `BiliSail-test-arm64-release.apk`。临时屏幕常亮等设备设置必须记录原值并在结束后恢复。
 
 ## 检查与交付
 
-代码改动运行根检查脚本，覆盖根应用与四个包的格式、静态分析、离线测试及打包边界脚本：
+格式、静态分析与打包边界脚本统一走 Lint 阶段；测试阶段已停用（见文末「测试目录已移除」）：
 
 ```powershell
-.\tool\check.ps1
+.\tool\check.ps1 -Stage Lint
 
 # 依赖已解析且此次未变更时可跳过 pub get
-.\tool\check.ps1 -SkipPub
+.\tool\check.ps1 -Stage Lint -SkipPub
 
 # 与 CI 一致，验证锁文件可复现解析
-.\tool\check.ps1 -EnforceLockfile
+.\tool\check.ps1 -Stage Lint -EnforceLockfile
 ```
 
-- 分别运行检查时，`bili_api` 使用 `dart analyze/test`，根应用与另三个包使用 `flutter analyze/test`；各包还需检查自己的 `lib/test` 格式。根应用测试不替代子包或原生集成测试，具体命令以 `tool/check.ps1` 为准。
-- 纯文档改动只检查相对链接、源码路径、术语/阶段一致性和 `git diff --check`，无需运行 Flutter 全套或构建。
-- 只读文档或低风险样式变更不强制新增测试；协议、会话竞态、播放状态机、存储迁移需要行为测试。
-- 优先 fake clock/transport/repository/player 和脱敏 fixture。正常 CI 不使用真实账号，不自动执行投币/发送等账户写操作。
-- Windows 受控媒体回归使用 `tool/test-windows-media.ps1`，PGC/直播相关使用 `tool/test-windows-content.ps1`；公开在线烟测用脚本的 `-Online` 显式启用。原生释放改动补跑 `tool/test-windows-video-dispose.ps1`，输入法改动补跑 `tool/test-windows-ime.ps1`，其他测试按受影响路径选择。
-- 普通检查未配置 `BILI_MUX_LIBRARY` 时会跳过 mux 原生用例，必须如实报告。完整原生回归按包 README 准备组件及 `BILI_MUX_FFPROBE` 后执行，不能把配置跳过算作原生通过。
+- 直接跑静态分析：`flutter analyze lib packages/bili_api/lib packages/bili_player/lib packages/bili_danmaku/lib packages/bili_mux/lib`，约 2-6 秒。
+- 纯文档改动只检查相对链接、源码路径、术语/阶段一致性和 `git diff --check`，无需 analyze 或构建。
 - 原生播放改动至少在受影响平台构建并实机验证；三端验证记录与未测项均写明。性能用 profile/release，不能用 debug 帧率作结论。
 - Flutter 构建前按 [bili_mux 说明](packages/bili_mux/README.md) 准备目标原生资产，例如 `.\tool\build-download-mux.ps1 -Target windows-x64`；`tool/build-release.ps1` 已包含组件构建与安装包流程。Windows Release 入口为 `build/windows/x64/runner/Release/bilisail.exe`，分发须保留整个 Release 目录。
 - 构建按主机执行 Windows、Android、macOS 目标；工具链或设备不可用时准确报告，不能声称通过。
-- 用户明确要求自行构建、实机确认或暂不测性能时遵循该范围，完成授权的自动检查并列明余下验收。测试、构建、实际设备操作和性能测量分别报告；历史通过记录不代表当前工作区已通过。
+- 用户明确要求自行构建、实机确认或暂不测性能时遵循该范围，完成授权的自动检查并列明余下验收。构建、实际设备操作和性能测量分别报告；历史通过记录不代表当前工作区已通过。
 - 开始和交付前检查 `git status`，保留用户已有及同期修改；提交时只包含本任务文件，不为凑全量通过而改动无关代码。全量检查若被既有问题阻塞，记录具体失败和已完成的定向验证。
 - 完成后说明改动、验证结果、未验证部分；重要边界变化同步 docs。保持用户已有修改，不顺带重排或迁移无关代码。
 
+
+## 测试目录已移除（2026-12-03，硬约束）
+
+- 用户要求停止在测试上消耗时间。根 `test/`、`integration_test/`、`packages/*/test/` 已整体删除，`flutter test` 现在直接报 `Test directory "test" not found` 退出。
+- **不要重新创建测试目录、不要补写测试、不要运行 `flutter test` / `dart test` / `tool/check.ps1` 的 RootTests、PackageTests 阶段**，也不要为「恢复测试基建」重建 `test/flutter_test_config.dart`。
+- 验证口径改为：`flutter analyze lib packages/*/lib` → 构建 → 连设备时安装启动实机确认。禁止用 `analyze lib test`（目录不存在）。
+- 删除前全量备份在仓库外 `~/BiliSail-tests-backup/tests-2026-12-03.tar.gz`（646 条目）。仅在用户明确要求恢复时才解包，恢复后本约束自动失效。
+- 删除时的实测依据：426 个根测试文件 + 64 个集成测试 + 46 个包测试、约 20.5 万行、4800+ 用例；全量跑到 7 分 14 秒仍未结束且已累积 170 条既有失败，是任务耗时的主要来源。

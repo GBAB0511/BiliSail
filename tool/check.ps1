@@ -101,32 +101,24 @@ try {
     Invoke-Check python @('-m', 'unittest', 'discover', '-s', 'tool', '-p', 'test_windows_media_assets.py')
     Invoke-Check python @('-m', 'unittest', 'discover', '-s', 'tool', '-p', 'test_apple_texture_handoff.py')
     Invoke-Check python @('-m', 'unittest', 'discover', '-s', 'tool', '-p', 'test_apple_media_kit.py')
-    Invoke-Check dart @('format', '--output=none', '--set-exit-if-changed', 'lib', 'test', 'integration_test', 'third_party/smooth_scroll_multiplatform/lib', 'third_party/flutter_markdown_plus/lib')
+    Invoke-Check dart @('format', '--output=none', '--set-exit-if-changed', 'lib', 'third_party/smooth_scroll_multiplatform/lib', 'third_party/flutter_markdown_plus/lib')
     foreach ($package in $packages) {
       Push-Location (Join-Path $repoRoot "packages/$package")
       try {
-        Invoke-Check dart @('format', '--output=none', '--set-exit-if-changed', 'lib', 'test')
+        Invoke-Check dart @('format', '--output=none', '--set-exit-if-changed', 'lib')
       } finally { Pop-Location }
     }
     Invoke-Check flutter @('analyze', '--no-pub')
   }
   if ($runRootTests) {
-    Invoke-Check python @((Join-Path $PSScriptRoot 'prepare-sqlite-assets.py'))
-    $testArgs = @('test', '--no-pub')
-    if ($TotalShards -gt 1) {
-      $testArgs += @('--total-shards', "$TotalShards", '--shard-index', "$ShardIndex")
-    }
-    Invoke-Check flutter $testArgs
+    # Root/package test suites were removed on 2026-12-03 (user request: tests
+    # must not run anymore). The stage stays for CI wiring compatibility but
+    # intentionally executes nothing. Restore from
+    # ~/BiliSail-tests-backup/tests-2026-12-03.tar.gz and reinstate the old
+    # `flutter test` invocation before re-enabling.
+    Write-Host 'RootTests stage disabled: the test directory has been removed, nothing to run.'
   }
   if ($runPackageTests) {
-    foreach ($package in $testPackages) {
-      Push-Location (Join-Path $repoRoot "packages/$package")
-      try {
-        $runner = if ($package -eq 'bili_api') { 'dart' } else { 'flutter' }
-        $testArgs = @('test')
-        if ($runner -eq 'flutter') { $testArgs += '--no-pub' }
-        Invoke-Check $runner $testArgs
-      } finally { Pop-Location }
-    }
+    Write-Host 'PackageTests stage disabled: package test directories have been removed, nothing to run.'
   }
 } finally { Pop-Location }

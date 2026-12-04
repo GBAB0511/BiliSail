@@ -151,9 +151,7 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
       // 单行布局宽度不足以同时容纳导航和搜索框时，搜索收成按钮钉在最右。
       // The inset leaves room for the channel strip to stay tappable.
       final collapsed = inline && maxWidth < 900;
-      final dockWidth = collapsed
-          ? 44.0
-          : (maxWidth >= 1300 ? 470.0 : 380.0);
+      final dockWidth = collapsed ? 44.0 : (maxWidth >= 1300 ? 470.0 : 380.0);
 
       Widget searchTool({required bool button}) {
         if (button) {
@@ -210,10 +208,9 @@ final class _SearchEntryHeaderState extends State<SearchEntryHeader> {
                               tooltip: '搜索',
                               onPressed: useSearchPage
                                   ? _openSearchPage
-                                  : () =>
-                                        widget.controller.text.trim().isEmpty
-                                      ? _show()
-                                      : _submit(widget.controller.text),
+                                  : () => widget.controller.text.trim().isEmpty
+                                        ? _show()
+                                        : _submit(widget.controller.text),
                               icon: const Icon(BiliIcons.search, size: 18),
                             ),
                           ],

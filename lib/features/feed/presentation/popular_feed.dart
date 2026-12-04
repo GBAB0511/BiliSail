@@ -304,7 +304,11 @@ class _PopularPaneState extends ConsumerState<_PopularPane> {
             onRefresh: controller.refresh,
             refreshTooltip: '刷新视频',
             builder: (scrollController) => AppRefreshIndicator(
-              onRefresh: controller.refresh,
+              onRefresh: () =>
+                  refreshOrThrow(
+                    controller.refresh,
+                    () => ref.read(feedControllerProvider).pageError,
+                  ),
               child: CustomScrollView(
                 key: PageStorageKey(
                   'popular-${section.name}-${feed.weeklyIssue}',

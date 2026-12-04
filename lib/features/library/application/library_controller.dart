@@ -143,9 +143,15 @@ final class HistoryController extends Notifier<HistoryState> {
     _emptyPages = 0;
     _scope = ref.read(libraryRepositoryProvider).accountScope;
     _epoch = ref.read(sessionEpochProvider)();
+    // 同类目、同关键词的重新加载就是下拉刷新：保留屏上内容，加载态只由头部
+    // 指示器承担。换类目或搜索则是真的换内容，仍然退回骨架屏。
+    final keepContent = category == state.category && keyword == state.keyword;
     state = HistoryState(
       category: category,
       keyword: keyword,
+      items: keepContent
+          ? state.items
+          : const AsyncLoading<List<WatchHistoryEntry>>(),
       writeUncertain: uncertain,
     );
     try {
@@ -167,7 +173,9 @@ final class HistoryController extends Notifier<HistoryState> {
       state = HistoryState(
         category: category,
         keyword: keyword,
-        items: AsyncError(error, stack),
+        // 保留内容时失败不清屏：错误交给列表底部的 pageError 呈现。
+        items: keepContent ? state.items : AsyncError(error, stack),
+        pageError: keepContent ? error : null,
         writeUncertain: uncertain,
       );
     }

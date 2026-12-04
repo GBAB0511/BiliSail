@@ -559,6 +559,10 @@ final class FeedController extends Notifier<FeedState> {
         state.channel == HomeChannel.recommended &&
         ref.read(recommendationSettingsProvider).keepPrevious &&
         state.items.asData != null;
+    // 屏上已有内容时刷新不退回骨架屏：头部指示器就是唯一的加载态。
+    // 这和 keepPrevious 的“保留上次推荐并加标记”是两件事，后者仍由设置决定。
+    final keepContent =
+        keepPrevious || state.items.asData?.value.isNotEmpty == true;
     final previous = keepPrevious
         ? previousIndex?.rawItems.take(200).toList() ?? <VideoSummary>[]
         : <VideoSummary>[];
@@ -570,10 +574,10 @@ final class FeedController extends Notifier<FeedState> {
     _pagesWithoutNewItems = 0;
     if (!keepPrevious) _itemIndices.remove(_indexKey(state));
     state = state.copyWith(
-      items: keepPrevious ? state.items : const AsyncLoading(),
+      items: keepContent ? state.items : const AsyncLoading(),
       hasMore: false,
       loadingMore: false,
-      refreshing: keepPrevious,
+      refreshing: keepContent,
       clearPreviousStart: true,
       clearPageError: true,
     );
@@ -636,7 +640,8 @@ final class FeedController extends Notifier<FeedState> {
               RecommendationSource.app) {
         _failedAppRefresh = appRequest;
       }
-      state = keepPrevious
+      // 保留内容时失败不清屏：错误落到 pageError，由列表底部展示并允许重试。
+      state = keepContent
           ? state.copyWith(refreshing: false, pageError: error)
           : state.copyWith(
               items: AsyncError(error, stackTrace),

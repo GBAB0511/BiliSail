@@ -4,6 +4,8 @@
 
 设计与实现日期：2026-10-05。状态：已创建 0.1.0 Windows 预览工程；完整设计仍是后续路线，当前能力与验证边界见 [M0 实测记录](validation/m0-results.md) 和 [根 README](../README.md)。
 
+> 测试目录已于 2026-12-03 整体移除（根 `test/`、`integration_test/`、`packages/*/test/`）。本文档树中带日期的验证记录保留当时的测试命令与结果作为历史快照，不代表当前可执行；现状与验证口径以 [AGENTS.md](../AGENTS.md) 的「测试目录已移除」章节为准。
+
 本项目采用 **Flutter + Dart 构建客户端，独立 API 包承接 Bilibili 协议，播放器与弹幕各自封装，Rust 按证据引入**。首批目标为 Android、Windows、macOS；参考 `biliuwp-lite` 的客户端能力和 `bili-kernel` 的 API 分层。
 
 ## 阅读顺序

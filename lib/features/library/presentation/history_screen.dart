@@ -169,7 +169,11 @@ final class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       onRefresh: controller.refresh,
       refreshTooltip: '刷新云端观看历史',
       builder: (scrollController) => AppRefreshIndicator(
-        onRefresh: controller.refresh,
+        onRefresh: () =>
+            refreshOrThrow(
+              controller.refresh,
+              () => ref.read(historyProvider).pageError,
+            ),
         child: CustomScrollView(
           controller: scrollController,
           physics: const AlwaysScrollableScrollPhysics(),

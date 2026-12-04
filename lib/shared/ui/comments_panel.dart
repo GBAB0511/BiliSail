@@ -472,10 +472,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                 overflowAlignment: OverflowBarAlignment.end,
                 children: [
                   if (state.totalCount != null)
-                    Text(
-                      '${state.totalCount} 条',
-                      style: styles.metadata,
-                    )
+                    Text('${state.totalCount} 条', style: styles.metadata)
                   else
                     const SizedBox.shrink(),
                   Tooltip(
@@ -489,11 +486,7 @@ class _CommentsPanelState extends ConsumerState<CommentsPanel> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Icon(
-                            Icons.menu,
-                            size: 16,
-                            color: styles.sort.color,
-                          ),
+                          Icon(Icons.menu, size: 16, color: styles.sort.color),
                           const SizedBox(width: 4),
                           Text(sortLabel, style: styles.sort),
                         ],

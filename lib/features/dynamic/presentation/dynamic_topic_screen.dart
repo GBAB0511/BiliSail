@@ -172,7 +172,11 @@ class DynamicTopicScreen extends ConsumerWidget {
                 state.error == null,
             onLoadMore: controller.loadMore,
             builder: (scrollController) => AppRefreshIndicator(
-              onRefresh: controller.refresh,
+              onRefresh: () =>
+                  refreshOrThrow(
+                    controller.refresh,
+                    () => ref.read(dynamicTopicProvider(id)).error,
+                  ),
               child: CustomScrollView(
                 key: PageStorageKey('dynamic-topic-$id'),
                 controller: scrollController,
@@ -261,7 +265,9 @@ class DynamicTopicScreen extends ConsumerWidget {
                         onLogin: onLogin,
                       ),
                     ),
-                  if (state.loading)
+                  // 只有首屏（还没有内容）才铺满骨架；翻页或下拉刷新时内容
+                  // 已经在了，加载态交给顶部指示器和底部的小转圈。
+                  if (state.loading && state.posts.isEmpty)
                     const SliverToBoxAdapter(child: StateView.loading())
                   else if (state.error != null)
                     SliverToBoxAdapter(
@@ -300,6 +306,18 @@ class DynamicTopicScreen extends ConsumerWidget {
                                 label: Text(state.foldDescription),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (state.loading && state.posts.isNotEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                         ),
                       ),

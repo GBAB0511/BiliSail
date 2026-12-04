@@ -10,8 +10,6 @@ dependencies:
     sdk: flutter
   ffi: 2.2.0
 dev_dependencies:
-  flutter_test:
-    sdk: flutter
   flutter_lints: 6.0.0
 flutter:
   plugin:

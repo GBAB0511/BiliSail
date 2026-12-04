@@ -33,9 +33,9 @@ class DebugToolsPage extends StatelessWidget {
             title: Text(item.title),
             subtitle: Text(item.subtitle),
             trailing: Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: item.builder),
-            ),
+            onTap: () =>
+                Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: item.builder)),
           );
         },
       ),

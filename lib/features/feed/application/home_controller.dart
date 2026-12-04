@@ -189,7 +189,9 @@ final class HomeController extends Notifier<HomeState> {
     _pagesWithoutNewItems = 0;
     _reconcileUntilPage = 0;
     _removedEntries.clear();
-    state = HomeState(unsubscribing: _pending);
+    // 下拉刷新期间保留已加载的内容：头部的指示器就是唯一的加载态，内容区
+    // 不再退回骨架屏。首次加载时这里拿到的仍是 AsyncLoading，行为不变。
+    state = HomeState(items: state.items, unsubscribing: _pending);
     final repository = ref.read(homeRepositoryProvider);
     try {
       if (!_isCurrent(generation, cancellation, repository)) return;
@@ -223,8 +225,13 @@ final class HomeController extends Notifier<HomeState> {
           error is AppFailure && error.kind == AppFailureKind.cancelled) {
         return;
       }
+      // 刷新失败不清屏：保留已加载内容，错误交给 pageError 在列表底部展示，
+      // 否则一次网络抖动就会把用户原来能看的东西全换成错误页。
+      final previous = state.items;
+      final keepContent = previous.asData != null;
       state = HomeState(
-        items: AsyncError(error, stack),
+        items: keepContent ? previous : AsyncError(error, stack),
+        pageError: keepContent ? error : null,
         unsubscribing: _pending,
       );
     }

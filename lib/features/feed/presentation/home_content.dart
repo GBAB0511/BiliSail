@@ -240,7 +240,8 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         onLoadMore: controller.loadMore,
         onRefresh: refresh,
         builder: (scrollController) => AppRefreshIndicator(
-          onRefresh: refresh,
+          onRefresh: () =>
+              refreshOrThrow(refresh, () => ref.read(provider).pageError),
           child: CustomScrollView(
             key: _dynamicAuthor != null
                 ? ValueKey((query, _dynamicAuthor))

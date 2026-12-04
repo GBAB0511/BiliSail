@@ -90,7 +90,6 @@ import '../features/video/application/video_author_controller.dart';
 import '../features/video/data/api_video_author_repository.dart';
 import '../features/video/application/collection_subscription_controller.dart';
 import '../features/video/data/api_collection_subscription_repository.dart';
-import '../features/video/application/video_comments_controller.dart';
 import '../features/comments/data/api_comments_repository.dart';
 import '../features/comments/application/comments_controller.dart';
 import '../shared/application/bilibili_link_resolver.dart';

@@ -10,16 +10,6 @@ import '../presentation/app_input_host.dart';
 import 'passport_web_cookies.dart';
 import 'passport_webview_environment.dart';
 
-bool passportWebLoginSupportedForPlatform(TargetPlatform platform) =>
-    switch (platform) {
-      TargetPlatform.android ||
-      TargetPlatform.iOS ||
-      TargetPlatform.windows ||
-      TargetPlatform.macOS ||
-      TargetPlatform.linux => true,
-      _ => false,
-    };
-
 final class BrowserLoginCookie {
   const BrowserLoginCookie(
     this.name,

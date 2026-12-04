@@ -573,8 +573,7 @@ final class AppSettings {
     navigationBarMode: navigationBarMode ?? this.navigationBarMode,
     showFeaturedNavigation:
         showFeaturedNavigation ?? this.showFeaturedNavigation,
-    showDynamicNavigation:
-        showDynamicNavigation ?? this.showDynamicNavigation,
+    showDynamicNavigation: showDynamicNavigation ?? this.showDynamicNavigation,
     sidebarStyle: sidebarStyle ?? this.sidebarStyle,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     responsiveLayout: responsiveLayout ?? this.responsiveLayout,
