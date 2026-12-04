@@ -109,11 +109,15 @@ final class WorkspacePageNavigation extends InheritedWidget {
   static WorkspacePageNavigation? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<WorkspacePageNavigation>();
 
+  /// 只比较 [location]。
+  ///
+  /// 两个回调都是 per-build 的闭包（不是方法 tear-off），每次都新建，比较它们的结果
+  /// 永远是“已变化”；而外壳在标签切换、页内返回态、播放标题更新时都会 setState，
+  /// 于是每个依赖此作用域的页面都会跟着重建。闭包实际只捕获自己所属视图的位置，
+  /// 位置不变时新旧闭包等价（`expectedLocation` 相同），所以位置才是真正的通知条件。
   @override
   bool updateShouldNotify(WorkspacePageNavigation oldWidget) =>
-      navigate != oldWidget.navigate ||
-      location != oldWidget.location ||
-      updateTitle != oldWidget.updateTitle;
+      location != oldWidget.location;
 }
 
 /// Builds shell navigation inside a page's own provider scope.
@@ -228,9 +232,9 @@ final class BiliAppShell extends StatefulWidget {
 
 final class _BiliAppShellState extends State<BiliAppShell>
     with WidgetsBindingObserver {
-  // The capsule is 44dp (bar plus its own vertical padding) and floats inside
-  // this slot, so the reserved height stays a fixed 52dp for the scroll region
-  // and every keyboard/layout test.
+  // 胶囊本体是 44dp（barHeight 40 加上自身上下 2dp 内边距），浮动在这个槽位里；
+  // 预留高度固定 52dp，因此内容区底部始终空出一条 8dp 的浮动间隙。这个值同时被
+  // 键盘、布局相关测试引用，不要按设备改动。
   static const _bottomNavigationHeight = 52.0;
 
   final _workspace = WorkspaceTabs();
@@ -1868,10 +1872,9 @@ final class _BiliAppShellState extends State<BiliAppShell>
     );
   }
 
-  /// The floating glass capsule. Everything material — refraction, the lifted
-  /// indicator lens, jelly travel, press scale — belongs to
-  /// [GlassTabBar.bottom]; this file only maps destinations to tabs and keeps
-  /// the shell's routing behaviour.
+  /// 悬浮的玻璃胶囊：折射、抬起的指示器透镜、果冻位移、按下缩放等材质全部由
+  /// [GlassTabBar.bottom] 负责，这里只把工作区目的地映射成标签，并保持外壳的
+  /// 路由与高亮语义。
   Widget _bottomNavigation(BuildContext context) {
     final sections = _bottomSections;
     final tab = _frameTab(context);
@@ -1926,6 +1929,10 @@ final class _BiliAppShellState extends State<BiliAppShell>
     final unselected = colors.onSurface.withValues(alpha: 0.72);
     final selectedColor = highlighted ? colors.primary : unselected;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    // 槽位由 BottomNavigationScrollRegion 以 52dp 的 Positioned 给出，条本身只有
+    // 44dp（barHeight 40 + 上下各 2dp 内边距），所以顶对齐、留出下方 8dp 的浮动间隙。
+    // 这里只允许条自身绘制玻璃，不能给 Align / ConstrainedBox 加任何背景：一旦铺底
+    // 就是全宽矩形，胶囊的玻璃会随之失去透明与折射。
     return Align(
       key: const ValueKey('workspace-bottom-navigation'),
       alignment: Alignment.topCenter,
@@ -1970,18 +1977,23 @@ final class _BiliAppShellState extends State<BiliAppShell>
           magnification: highlighted ? 1.16 : 1,
           selectedIconColor: selectedColor,
           unselectedIconColor: unselected,
-          // Apple's own presets, calibrated against the iOS 26 simulator, in
-          // place of locally invented numbers. The material follows the app's
-          // theme rather than the device setting, so force-dark and force-light
-          // keep working.
-          settings: dark
-              ? LiquidGlassSettings.ios26Dark
-              : LiquidGlassSettings.ios26Light,
+          // 沿用 Apple 在 iOS 26 模拟器上标定的预设，不自己编数值；材质跟随应用
+          // 主题而不是系统亮度，强制深/浅色仍然有效。
+          //
+          // 这里额外去掉预设自带的投影：浅色预设带一条 6% 黑色、blur 12、offset
+          // (0, 6) 的外投影。胶囊下方是 scroll region 预留的纯色槽位，投影落在
+          // 纯色底上读不出高度，只会沿胶囊外沿铺出一圈略暗的矩形底板——底部导航
+          // 外部背框就是它。玻璃本体（模糊、饱和度、折射、厚度、边缘高光）完全
+          // 由预设提供，去掉的只有外部投影。
+          settings: (dark
+                  ? LiquidGlassSettings.ios26Dark
+                  : LiquidGlassSettings.ios26Light)
+              .copyWith(shadow: const <BoxShadow>[], shadowElevation: 0),
           // A lifted lens instead of the default luminance-inverted pill: the
           // indicator should read as a piece of glass raised above the bar, not
           // as a hole punched through it. The light value is a cool white rather
           // than pure white so it still separates from a white page, where the
-          // missing specular rim and shadow leave tone as the only cue.
+          // missing specular rim leaves tone as the only cue.
           indicatorSettings: LiquidGlassSettings.ios26Indicator,
           indicatorColor: dark
               ? const Color(0x24FFFFFF)
