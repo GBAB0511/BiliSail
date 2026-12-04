@@ -208,6 +208,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'videoCardHoverPlayback',
         defaultVideoCardHoverPlayback,
       ),
+      feedCardTilt: boolean('feedCardTilt', true),
       continuousPlayback: boolean('continuousPlayback', false),
       continuousRelatedPlayback: boolean('continuousRelatedPlayback', false),
       playbackMode: decoded.containsKey('playbackMode')
@@ -457,6 +458,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'defaultShowComments': value.defaultShowComments,
         'autoCollapsePlaybackSidebar': value.autoCollapsePlaybackSidebar,
         'videoCardHoverPlayback': value.videoCardHoverPlayback,
+        'feedCardTilt': value.feedCardTilt,
         'continuousPlayback': value.continuousPlayback,
         'continuousRelatedPlayback': value.continuousRelatedPlayback,
         'playbackMode': value.playbackMode.name,

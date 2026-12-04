@@ -38,6 +38,8 @@ import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/workspace_link.dart';
 import 'home_feed_cards.dart';
+import 'feed_card_motion.dart';
+import 'feed_skeleton.dart';
 import 'favorite_folder_edit_dialog.dart';
 import '../application/home_controller.dart';
 import '../application/dynamic_authors_controller.dart';
@@ -325,12 +327,7 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
                         ),
                       ),
                     feed.items.when(
-                      loading: () => const SliverToBoxAdapter(
-                        child: SizedBox(
-                          height: 300,
-                          child: StateView.loading(),
-                        ),
-                      ),
+                      loading: () => const SliverFeedSkeleton(),
                       error: (error, _) => SliverToBoxAdapter(
                         child: StateView.error(
                           message: _message(error),
@@ -449,110 +446,115 @@ final class _HomeContentState extends ConsumerState<HomeContent> {
         onLogin: widget.onLogin == null ? null : _login,
       );
     }
-    final grid = SliverResponsiveCardGrid(
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final key = ValueKey((item.kind, item.id));
-        if (widget.channel == HomeChannel.favorites ||
-            widget.channel == HomeChannel.watchLater) {
-          if (item.kind == HomeEntryKind.video &&
-              (item.bvid != null ||
-                  item.aid != null ||
-                  widget.channel == HomeChannel.watchLater)) {
-            return HomeVideoCard(
-              key: key,
-              entry: item,
-              showWatchLaterButton: widget.channel != HomeChannel.watchLater,
-              menu: widget.channel == HomeChannel.watchLater
-                  ? VideoCardMenu(
-                      actions: const [VideoCardMenuAction.removeWatchLater],
-                      busy:
-                          watchLaterActions?.pending.contains(item.id) == true,
-                      onSelected: (_) => _removeWatchLater(item, query.scope),
-                    )
-                  : canFavorite && controller.canRemoveFavorite(item)
-                  ? VideoCardMenu(
-                      actions: const [VideoCardMenuAction.removeFavorite],
-                      busy: feed.unsubscribing.contains((item.kind, item.id)),
-                      onSelected: (_) => _removeFavoriteEntry(
-                        controller,
-                        item,
-                        query,
-                        deleteFolder: false,
-                      ),
-                    )
-                  : null,
-              onOpenUser: (id) =>
-                  context.openWorkspaceLink('/user/${id.value}'),
-              onTap: () => _open(item, visibleItems: items),
-            );
-          }
-          if (item.kind == HomeEntryKind.folder ||
-              item.kind == HomeEntryKind.collection) {
-            return FavoriteFolderCard(
-              key: key,
-              entry: item,
-              onTap: () => _open(item),
-              showCreatedMetadata:
-                  widget.section == '我创建的收藏夹' &&
-                  item.kind == HomeEntryKind.folder,
-              onEdit:
-                  widget.section == '我创建的收藏夹' &&
-                      item.kind == HomeEntryKind.folder
-                  ? () => _editFolder(item, query.scope)
-                  : null,
-              onDelete:
-                  widget.section == '我创建的收藏夹' &&
-                      query.folderId == null &&
-                      item.kind == HomeEntryKind.folder &&
-                      canFavorite
-                  ? () => _removeFavoriteEntry(
+    Widget buildCard(BuildContext context, int index) {
+      final item = items[index];
+      final key = ValueKey((item.kind, item.id));
+      if (widget.channel == HomeChannel.favorites ||
+          widget.channel == HomeChannel.watchLater) {
+        if (item.kind == HomeEntryKind.video &&
+            (item.bvid != null ||
+                item.aid != null ||
+                widget.channel == HomeChannel.watchLater)) {
+          return HomeVideoCard(
+            key: key,
+            entry: item,
+            showWatchLaterButton: widget.channel != HomeChannel.watchLater,
+            menu: widget.channel == HomeChannel.watchLater
+                ? VideoCardMenu(
+                    actions: const [VideoCardMenuAction.removeWatchLater],
+                    busy: watchLaterActions?.pending.contains(item.id) == true,
+                    onSelected: (_) => _removeWatchLater(item, query.scope),
+                  )
+                : canFavorite && controller.canRemoveFavorite(item)
+                ? VideoCardMenu(
+                    actions: const [VideoCardMenuAction.removeFavorite],
+                    busy: feed.unsubscribing.contains((item.kind, item.id)),
+                    onSelected: (_) => _removeFavoriteEntry(
                       controller,
                       item,
                       query,
-                      deleteFolder: true,
-                    )
-                  : null,
-              unsubscribing: feed.unsubscribing.contains((item.kind, item.id)),
-              onUnsubscribe:
-                  widget.section == '我的收藏与订阅' &&
-                      query.folderId == null &&
-                      canUnsubscribe
-                  ? () => _unsubscribe(controller, item)
-                  : null,
-            );
-          }
+                      deleteFolder: false,
+                    ),
+                  )
+                : null,
+            onOpenUser: (id) => context.openWorkspaceLink('/user/${id.value}'),
+            onTap: () => _open(item, visibleItems: items),
+          );
         }
-        if (widget.channel == HomeChannel.videoDynamic &&
-            item.kind == HomeEntryKind.video) {
-          return VideoDynamicCard(
+        if (item.kind == HomeEntryKind.folder ||
+            item.kind == HomeEntryKind.collection) {
+          return FavoriteFolderCard(
             key: key,
             entry: item,
-            onOpenUser: (id) => context.openWorkspaceLink('/user/${id.value}'),
             onTap: () => _open(item),
+            showCreatedMetadata:
+                widget.section == '我创建的收藏夹' &&
+                item.kind == HomeEntryKind.folder,
+            onEdit:
+                widget.section == '我创建的收藏夹' && item.kind == HomeEntryKind.folder
+                ? () => _editFolder(item, query.scope)
+                : null,
+            onDelete:
+                widget.section == '我创建的收藏夹' &&
+                    query.folderId == null &&
+                    item.kind == HomeEntryKind.folder &&
+                    canFavorite
+                ? () => _removeFavoriteEntry(
+                    controller,
+                    item,
+                    query,
+                    deleteFolder: true,
+                  )
+                : null,
+            unsubscribing: feed.unsubscribing.contains((item.kind, item.id)),
+            onUnsubscribe:
+                widget.section == '我的收藏与订阅' &&
+                    query.folderId == null &&
+                    canUnsubscribe
+                ? () => _unsubscribe(controller, item)
+                : null,
           );
         }
-        if (widget.channel == HomeChannel.live &&
-            item.kind == HomeEntryKind.live) {
-          return LiveRoomCard(key: key, entry: item, onTap: () => _open(item));
-        }
-        if (item.kind == HomeEntryKind.season) {
-          return SeasonCard(
-            key: key,
-            title: item.title,
-            subtitle: item.subtitle,
-            coverUrl: item.coverUrl,
-            label: widget.channel == HomeChannel.favorites
-                ? widget.section == '我的追剧'
-                      ? '追剧'
-                      : '追番'
-                : widget.channel.label,
-            onTap: () => _open(item),
-          );
-        }
-        return _EntryCard(key: key, entry: item, onTap: () => _open(item));
-      },
+      }
+      if (widget.channel == HomeChannel.videoDynamic &&
+          item.kind == HomeEntryKind.video) {
+        return VideoDynamicCard(
+          key: key,
+          entry: item,
+          onOpenUser: (id) => context.openWorkspaceLink('/user/${id.value}'),
+          onTap: () => _open(item),
+        );
+      }
+      if (widget.channel == HomeChannel.live &&
+          item.kind == HomeEntryKind.live) {
+        return LiveRoomCard(key: key, entry: item, onTap: () => _open(item));
+      }
+      if (item.kind == HomeEntryKind.season) {
+        return SeasonCard(
+          key: key,
+          title: item.title,
+          subtitle: item.subtitle,
+          coverUrl: item.coverUrl,
+          label: widget.channel == HomeChannel.favorites
+              ? widget.section == '我的追剧'
+                    ? '追剧'
+                    : '追番'
+              : widget.channel.label,
+          onTap: () => _open(item),
+        );
+      }
+      return _EntryCard(key: key, entry: item, onTap: () => _open(item));
+    }
+
+    final grid = SliverResponsiveCardGrid(
+      itemCount: items.length,
+      // The entrance lives outside the card so a card's own state (menu, watch
+      // later, hover) is never rebuilt by the animation.
+      itemBuilder: (context, index) => FeedCardEntrance(
+        id: ValueKey((items[index].kind, items[index].id)),
+        index: index,
+        child: buildCard(context, index),
+      ),
     );
     return _bodySliver = switch (widget.channel) {
       HomeChannel.videoDynamic => CardCoverScope(

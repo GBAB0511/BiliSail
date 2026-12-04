@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/feed_card_theme.dart';
 import '../../core/presentation/workspace_activity.dart';
 import '../../domain/video.dart';
 import '../../features/video/domain/video_card_interactions.dart';
@@ -182,6 +183,9 @@ class _VideoCardCoverState extends State<VideoCardCover> {
   Widget build(BuildContext context) {
     final scope = _scope;
     final hovered = _hovered;
+    // Derived from the theme, which is already part of the render cache key, so
+    // a brightness switch still repaints the progress hairline.
+    final cardTheme = FeedCardTheme.resolve(context);
     final showAction =
         widget.showWatchLaterButton &&
         _active &&
@@ -222,10 +226,14 @@ class _VideoCardCoverState extends State<VideoCardCover> {
         if (widget.progress case final progress?)
           Align(
             alignment: Alignment.bottomLeft,
+            // A hairline, not a bar: watched progress should be readable at a
+            // glance without competing with the cover image.
             child: LinearProgressIndicator(
               value: progress.clamp(0.0, 1.0),
-              minHeight: 3,
-              backgroundColor: Colors.transparent,
+              minHeight: 2.5,
+              borderRadius: BorderRadius.zero,
+              backgroundColor: cardTheme.progressTrack,
+              valueColor: AlwaysStoppedAnimation(cardTheme.progressFill),
             ),
           ),
         if (hovered &&

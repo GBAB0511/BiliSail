@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import '../../app/feed_card_theme.dart';
+import '../../core/presentation/app_motion.dart';
+import '../../core/presentation/motion_preferences.dart';
 import '../../domain/responsive_layout_settings.dart';
 import '../../domain/user.dart';
 import '../../features/comments/domain/comment_time.dart';
 import 'bili_icons.dart';
 import 'app_cover_image.dart';
 import 'bili_badges.dart';
+import 'card_tilt.dart';
 import 'highlighted_text.dart';
 import 'video_card_cover.dart';
 import 'video_card_interaction_scope.dart';
@@ -14,7 +18,6 @@ import 'card_menu.dart';
 import 'responsive_layout_scope.dart';
 import 'scroll_aware_hover_region.dart';
 import 'video_card_feedback.dart';
-import 'text_measurement_cache.dart';
 import 'workspace_link.dart';
 export 'video_card_feedback.dart' show VideoCardFeedback;
 import '../../features/video/domain/video_card_interactions.dart';
@@ -67,29 +70,6 @@ final class VideoCardMenu {
   final List<VideoCardMenuAction> actions;
   final ValueChanged<VideoCardMenuAction>? onSelected;
   final bool busy;
-}
-
-enum _VideoCardWidthTier {
-  compact(10),
-  medium(11),
-  regular(13);
-
-  const _VideoCardWidthTier(this.coverFontSize);
-
-  final double coverFontSize;
-
-  // Preserve the existing icon and gap sizes when increasing regular text.
-  double get coverScale => switch (this) {
-    compact => 10 / 12,
-    medium => 11 / 12,
-    regular => 1,
-  };
-
-  static _VideoCardWidthTier fromWidth(double cardWidth) => switch (cardWidth) {
-    < 180 => compact,
-    < 240 => medium,
-    _ => regular,
-  };
 }
 
 final class VideoCard extends StatefulWidget {
@@ -183,6 +163,7 @@ final class _VideoCardState extends State<VideoCard> {
   bool _menuFocused = false;
   bool _menuOpen = false;
   bool _addingWatchLater = false;
+  bool _pressed = false;
   int _addGeneration = 0;
   VideoCardInteractions? _interactions;
   Widget? _card;
@@ -229,6 +210,19 @@ final class _VideoCardState extends State<VideoCard> {
     change();
   });
 
+  /// Touch feedback only.
+  ///
+  /// Driven by the [InkWell] tap recognisers rather than a raw pointer listener:
+  /// a drag that starts on the card cancels the tap, so the card springs back
+  /// instead of staying pressed while the list scrolls.
+  void _press(bool pressed) {
+    if (_pressed == pressed) return;
+    if (pressed && (widget.feedback != null || shouldReduceMotion(context))) {
+      return;
+    }
+    setState(() => _pressed = pressed);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -265,18 +259,34 @@ final class _VideoCardState extends State<VideoCard> {
     if (widget.video.id != oldWidget.video.id) {
       _addGeneration++;
       _addingWatchLater = false;
+      _pressed = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) => _card ??= LayoutBuilder(
-    builder: (context, constraints) =>
-        _buildCard(context, constraints.maxWidth),
-  );
+  Widget build(BuildContext context) {
+    final card = _card ??= LayoutBuilder(
+      builder: (context, constraints) =>
+          _buildCard(context, constraints.maxWidth),
+    );
+    // One layer of the shared device tilt for the whole card. Inside it, the
+    // cover adds a little more rotation, which is what reads as depth.
+    final tilted = CardTilt(depth: 1, child: card);
+    // The scale wraps the cached card so a press rebuilds this shell only; the
+    // card subtree is an identical widget instance and is skipped.
+    if (widget.feedback != null || shouldReduceMotion(context)) return tilted;
+    return AnimatedScale(
+      scale: _pressed ? AppMotion.pressScale : 1,
+      duration: AppMotion.press,
+      curve: AppMotion.enterCurve,
+      child: tilted,
+    );
+  }
 
   Widget _buildCard(BuildContext context, double cardWidth) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final cardTheme = FeedCardTheme.resolve(context);
     final video = widget.video;
     final menu = _menu;
     final coverRatio = CardCoverScope.ratioOf(context);
@@ -305,17 +315,24 @@ final class _VideoCardState extends State<VideoCard> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(cardTheme.coverRadius + 1),
           border: Border.all(
             color: _focused ? scheme.primary : Colors.transparent,
           ),
         ),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(cardTheme.coverRadius),
           clipBehavior: Clip.none,
           child: InkWell(
-            onTap: widget.feedback == null ? () => widget.onTap() : null,
+            onTapDown: (_) => _press(true),
+            onTapCancel: () => _press(false),
+            onTap: widget.feedback == null
+                ? () {
+                    _press(false);
+                    widget.onTap();
+                  }
+                : null,
             onTertiaryTapUp: WorkspaceLinkScope.middleClick(
               context,
               widget.feedback == null ? () => widget.onTap() : null,
@@ -339,61 +356,64 @@ final class _VideoCardState extends State<VideoCard> {
                       ),
                       background: coverImage,
                     ),
-                    null => VideoCardCover(
-                      video: video,
-                      progress: progress,
-                      showWatchLaterButton: widget.showWatchLaterButton,
-                      focused: _focused,
-                      hovered: _hovered,
-                      // VideoCardCover clips the complete cover and overlays.
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          coverImage,
-                          Align(
-                            alignment: Alignment.bottomCenter,
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: textScaler.scale(36) + 20,
-                              child: const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Colors.transparent,
-                                      Color(0xC4000000),
-                                    ],
+                    null => CardTilt(
+                      // Adds 0.4° on top of the card's 0.8°, so the cover reads
+                      // as sitting slightly above the card surface.
+                      depth: .5,
+                      child: VideoCardCover(
+                        video: video,
+                        progress: progress,
+                        borderRadius: cardTheme.coverRadius,
+                        showWatchLaterButton: widget.showWatchLaterButton,
+                        focused: _focused,
+                        hovered: _hovered,
+                        // VideoCardCover clips the complete cover and overlays.
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            coverImage,
+                            // A one-pixel highlight along the top edge is the
+                            // glass "edge" without a material layer: painted
+                            // once, no blur, no extra compositing.
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              height: 1,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.centerLeft,
+                                      end: Alignment.centerRight,
+                                      colors: [
+                                        Colors.transparent,
+                                        cardTheme.coverHighlight,
+                                        Colors.transparent,
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          Positioned(
-                            left: 7,
-                            right: 7,
-                            bottom: 7,
-                            child: Semantics(
-                              label:
-                                  '观看 $playLabel，'
-                                  '弹幕 $danmakuLabel，'
-                                  '时长 ${durationLabel(video.duration)}',
-                              excludeSemantics: true,
-                              child: _CoverMetadata(
-                                video: video,
-                                cardWidth: cardWidth,
-                                playLabel: playLabel,
-                                danmakuLabel: danmakuLabel,
+                            if (video.duration > Duration.zero)
+                              Positioned(
+                                right: 6,
+                                // Clear the progress hairline at the bottom.
+                                bottom: progress == null ? 6 : 8,
+                                child: _DurationLabel(
+                                  text: durationLabel(video.duration),
+                                  theme: cardTheme,
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   },
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(top: 9, bottom: 1),
+                  padding: const EdgeInsets.only(top: 10, bottom: 2),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -423,7 +443,7 @@ final class _VideoCardState extends State<VideoCard> {
                                 style: titleStyle?.copyWith(
                                   color: highlighted
                                       ? scheme.primary
-                                      : scheme.onSurface,
+                                      : cardTheme.title,
                                 ),
                               ),
                             ),
@@ -432,7 +452,7 @@ final class _VideoCardState extends State<VideoCard> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       _AuthorMetadata(
                         video: video,
                         onOpenUser: widget.feedback == null
@@ -450,6 +470,8 @@ final class _VideoCardState extends State<VideoCard> {
                         showFollowed:
                             widget.showRecommendationReason &&
                             video.isFollowed == true,
+                        playLabel: playLabel,
+                        danmakuLabel: danmakuLabel,
                         publishText: widget.publishText,
                         publishedAt: widget.publishedAt,
                         publishTooltip: widget.publishTooltip,
@@ -608,203 +630,138 @@ final class _VideoCardState extends State<VideoCard> {
     );
   }
 
-  Widget _coverFallback(BuildContext context) => ColoredBox(
-    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-    child: Icon(
-      Icons.image_outlined,
-      size: 36,
-      color: Theme.of(context).colorScheme.onSurfaceVariant
-          .withValues(alpha: 0.6),
+  /// Placeholder for an empty, loading or failed cover.
+  ///
+  /// A soft diagonal wash instead of one flat fill: it reads as an image that
+  /// has not arrived rather than as a broken box, and it costs a single
+  /// gradient paint with no animation.
+  Widget _coverFallback(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.surfaceContainerHigh, scheme.surfaceContainerHighest],
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.image_outlined,
+          size: 26,
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+        ),
+      ),
+    );
+  }
+}
+
+/// Duration chip in the cover's bottom-right corner.
+///
+/// A translucent scrim with a hairline edge rather than a blurred glass layer;
+/// [FeedCardTheme.durationScrim] explains why a feed card cannot afford a
+/// backdrop filter per tile. The tone still belongs to the glass family.
+final class _DurationLabel extends StatelessWidget {
+  const _DurationLabel({required this.text, required this.theme});
+
+  final String text;
+  final FeedCardTheme theme;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '时长 $text',
+    excludeSemantics: true,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.durationScrim,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: .16),
+          width: .5,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            height: 1.15,
+            fontWeight: FontWeight.w500,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
     ),
   );
 }
 
-final class _CoverMetadata extends StatefulWidget {
-  const _CoverMetadata({
-    required this.video,
-    required this.cardWidth,
+/// Viewing and danmaku figures on their own line under the author.
+///
+/// They are the tertiary layer of the card: below the author in tone, with
+/// glyphs small enough to read as units rather than as labels. Putting them on
+/// the cover (as the previous layout did) would need a scrim over the image for
+/// every card; on a two-column phone there is no room for them beside the
+/// author, so they get a line of their own.
+final class _ViewCounts extends StatelessWidget {
+  const _ViewCounts({
     required this.playLabel,
     required this.danmakuLabel,
+    required this.color,
   });
 
-  final VideoSummary video;
-  final double cardWidth;
   final String playLabel;
   final String danmakuLabel;
+  final Color color;
+
+  /// What [compactCountLabel] returns when a count is unknown.
+  static const _unknown = '—';
 
   @override
-  State<_CoverMetadata> createState() => _CoverMetadataState();
-}
-
-typedef _CoverTextMetricsKey = ({
-  String label,
-  TextStyle style,
-  TextScaler textScaler,
-  TextDirection direction,
-  Locale? locale,
-});
-
-final class _CoverMetadataState extends State<_CoverMetadata> {
-  // Three labels across three width tiers; changing data cannot grow the cache.
-  static const _maximumCachedWidths = 9;
-  final _textWidths = <_CoverTextMetricsKey, double>{};
-  TextMeasurementCache? _measurements;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _measurements = TextMeasurementCacheScope.maybeOf(context);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
-  }
-
-  void _fontsChanged() {
-    setState(_textWidths.clear);
-  }
-
-  @override
-  void dispose() {
-    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
-    super.dispose();
-  }
-
-  double _textWidth(_CoverTextMetricsKey key) {
-    final cached = _textWidths.remove(key);
-    if (cached != null) {
-      _textWidths[key] = cached;
-      return cached;
-    }
-    double measure() {
-      final painter = TextPainter(
-        text: TextSpan(text: key.label, style: key.style),
-        textDirection: key.direction,
-        textScaler: key.textScaler,
-        locale: key.locale,
-        maxLines: 1,
-      );
-      try {
-        painter.layout();
-        return painter.width;
-      } finally {
-        painter.dispose();
-      }
-    }
-
-    final width = _measurements?.width(key, measure) ?? measure();
-    if (_textWidths.length == _maximumCachedWidths) {
-      _textWidths.remove(_textWidths.keys.first);
-    }
-    _textWidths[key] = width;
-    return width;
-  }
-
-  static const _style = TextStyle(
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: FontWeight.w400,
-    // The cover gradient supplies contrast. Blurred glyph shadows add raster
-    // work for every label in dense rows even when the cards are unchanged.
-    shadows: [],
-  );
-  static const _iconSize = 13.0;
-  static const _iconGap = 3.0;
-  static const _countGap = 8.0;
-  static const _durationGap = 8.0;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // Use the whole card width so padding does not shift typography tiers.
-      final tier = _VideoCardWidthTier.fromWidth(widget.cardWidth);
-      final fontSize = tier.coverFontSize;
-      final sizeFactor = tier.coverScale;
-      final style = _style.copyWith(fontSize: fontSize);
-      final iconSize = _iconSize * sizeFactor;
-      final iconGap = _iconGap * sizeFactor;
-      final countGap = _countGap * sizeFactor;
-      final durationGap = _durationGap * sizeFactor;
-      final timeLabel = durationLabel(widget.video.duration);
-      var effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
-      if (MediaQuery.boldTextOf(context)) {
-        effectiveStyle = effectiveStyle.merge(
-          const TextStyle(fontWeight: FontWeight.bold),
-        );
-      }
-      final textScaler = MediaQuery.textScalerOf(context);
-      final direction = Directionality.of(context);
-      final locale = Localizations.maybeLocaleOf(context);
-      double textWidth(String label) => _textWidth((
-        label: label,
-        style: effectiveStyle,
-        textScaler: textScaler,
-        direction: direction,
-        locale: locale,
-      ));
-
-      // Measure the actual labels, icons and gaps before moving time below counts.
-      final countsWidth =
-          textWidth(widget.playLabel) +
-          textWidth(widget.danmakuLabel) +
-          2 * (iconSize + iconGap) +
-          countGap;
-      final countsFit = countsWidth <= constraints.maxWidth;
-      final stacked =
-          countsWidth + durationGap + textWidth(timeLabel) >
-          constraints.maxWidth;
-      Widget count(IconData icon, String label) => Row(
+  Widget build(BuildContext context) {
+    final hasPlay = playLabel.isNotEmpty && playLabel != _unknown;
+    final hasDanmaku = danmakuLabel.isNotEmpty && danmakuLabel != _unknown;
+    // A missing count is left out rather than shown as a dash: an em dash next
+    // to an icon reads as a broken value, and the row has nothing to align to.
+    if (!hasPlay && !hasDanmaku) return const SizedBox.shrink();
+    return Semantics(
+      label: [
+        if (hasPlay) '观看 $playLabel',
+        if (hasDanmaku) '弹幕 $danmakuLabel',
+      ].join('，'),
+      excludeSemantics: true,
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: Colors.white, size: iconSize),
-          SizedBox(width: iconGap),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
+          if (hasPlay) Flexible(child: _stat(BiliIcons.playCount, playLabel)),
+          if (hasPlay && hasDanmaku) const SizedBox(width: 10),
+          if (hasDanmaku)
+            Flexible(child: _stat(BiliIcons.danmaku, danmakuLabel)),
+        ],
+      ),
+    );
+  }
+
+  Widget _stat(IconData icon, String label) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 12, color: color.withValues(alpha: .85)),
+      const SizedBox(width: 3),
+      Flexible(
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 15 / 11.5,
+            color: color,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
-        ],
-      );
-
-      final play = count(BiliIcons.playCount, widget.playLabel);
-      final danmaku = count(BiliIcons.danmaku, widget.danmakuLabel);
-      final counts = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          countsFit ? play : Flexible(child: play),
-          SizedBox(width: countGap),
-          countsFit ? danmaku : Flexible(child: danmaku),
-        ],
-      );
-      final duration = Text(
-        timeLabel,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
-      );
-      if (stacked) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            counts,
-            SizedBox(height: 2 * sizeFactor),
-            Align(alignment: Alignment.centerRight, child: duration),
-          ],
-        );
-      }
-      return Row(
-        children: [
-          Expanded(child: counts),
-          SizedBox(width: durationGap),
-          duration,
-        ],
-      );
-    },
+        ),
+      ),
+    ],
   );
 }
 
@@ -817,6 +774,8 @@ final class _AuthorMetadata extends StatelessWidget {
     required this.showUpBadge,
     required this.reason,
     required this.showFollowed,
+    required this.playLabel,
+    required this.danmakuLabel,
     required this.publishText,
     required this.publishedAt,
     required this.publishTooltip,
@@ -830,6 +789,8 @@ final class _AuthorMetadata extends StatelessWidget {
   final bool showUpBadge;
   final String? reason;
   final bool showFollowed;
+  final String playLabel;
+  final String danmakuLabel;
   final String publishText;
   final DateTime? publishedAt;
   final String? publishTooltip;
@@ -839,6 +800,7 @@ final class _AuthorMetadata extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cardTheme = FeedCardTheme.resolve(context);
     final id = video.authorId;
     final openUser = onOpenUser;
     final openAuthor = id != null && id.isValid && openUser != null
@@ -849,8 +811,9 @@ final class _AuthorMetadata extends StatelessWidget {
         : '';
     final dateText = timeLabel.isEmpty ? publishText : timeLabel;
     final metadataStyle = theme.textTheme.bodySmall?.copyWith(
-      fontSize: 13,
-      height: 16 / 13,
+      fontSize: 12,
+      height: 16 / 12,
+      color: cardTheme.secondaryText,
     );
     final reasonText = reason?.trim() ?? '';
     final labels = [
@@ -909,42 +872,63 @@ final class _AuthorMetadata extends StatelessWidget {
       dateText,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: metadataStyle,
+      style: metadataStyle?.copyWith(color: cardTheme.tertiaryText),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (labels.isNotEmpty) ...[
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * .35,
+            Row(
+              children: [
+                if (labels.isNotEmpty) ...[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * .35,
+                    ),
+                    child: labels.length == 1
+                        ? badge(labels.single)
+                        : Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              for (final label in labels) badge(label),
+                            ],
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: author),
                 ),
-                child: labels.length == 1
-                    ? badge(labels.single)
-                    : Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: [for (final label in labels) badge(label)],
-                      ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Expanded(
-              child: Align(alignment: Alignment.centerLeft, child: author),
+                ?trailing,
+              ],
             ),
-            if (showPublishTime && dateText.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * .4,
+            const SizedBox(height: 3),
+            // Counts own the left of the second line; the publish time sits at
+            // the far right, so a long UP name is never squeezed by either.
+            Row(
+              children: [
+                Expanded(
+                  child: _ViewCounts(
+                    playLabel: playLabel,
+                    danmakuLabel: danmakuLabel,
+                    color: cardTheme.tertiaryText,
+                  ),
                 ),
-                child: publishTooltip == null
-                    ? published
-                    : Tooltip(message: publishTooltip, child: published),
-              ),
-            ],
-            ?trailing,
+                if (showPublishTime && dateText.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * .45,
+                    ),
+                    child: publishTooltip == null
+                        ? published
+                        : Tooltip(message: publishTooltip, child: published),
+                  ),
+                ],
+              ],
+            ),
           ],
         );
       },

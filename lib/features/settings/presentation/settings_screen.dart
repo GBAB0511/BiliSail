@@ -364,6 +364,13 @@ final class _SettingsCategoryPageState
                               controller.setPredictiveBackEnabled,
                               '返回手势时预览上一页，仅底栏布局生效；关闭后仍可正常返回。',
                             ),
+                          if (defaultTargetPlatform == TargetPlatform.android)
+                            _toggle(
+                              '信息流卡片倾斜视差',
+                              s.feedCardTilt,
+                              controller.setFeedCardTilt,
+                              '手持设备轻微倾斜时，首页视频卡片产生细微的空间倾斜。关闭后卡片完全静止，可减少传感器耗电。',
+                            ),
                           if (s.navigationMode ==
                               WorkspaceNavigationMode.multipleTabs)
                             Padding(

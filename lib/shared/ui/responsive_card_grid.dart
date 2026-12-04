@@ -11,7 +11,9 @@ const _desktopSpacing = 20.0;
   double extent,
 ) {
   final compact = extent < 600;
-  final spacing = compact ? 6.0 : _desktopSpacing;
+  // Phones get a 12 dp gutter so covers read as separate cards without a
+  // container; wider windows keep the airier desktop grid.
+  final spacing = compact ? 12.0 : _desktopSpacing;
   final textScaler = MediaQuery.textScalerOf(context);
   // Sample the 15px card title. Android's nonlinear font scaling leaves large
   // reference sizes unchanged, so scaling a card width misses enlarged text.
@@ -43,7 +45,7 @@ const _desktopSpacing = 20.0;
     columns: columns,
     width: (extent - (columns - 1) * spacing) / columns,
     spacing: spacing,
-    runSpacing: compact ? 16.0 : 24.0,
+    runSpacing: compact ? 20.0 : 24.0,
   );
 }
 

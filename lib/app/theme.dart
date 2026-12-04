@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../features/settings/domain/app_settings.dart';
+import 'feed_card_theme.dart';
 
 abstract final class BiliTheme {
   static const accent = Color(0xFFD94B68);
@@ -65,6 +66,9 @@ abstract final class BiliTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
+      // Card colours and radii travel with the theme so a feed card never
+      // hard-codes a brightness-specific value.
+      extensions: [FeedCardTheme.of(brightness)],
       fontFamily: font.resolveFamily(systemFontFamily),
       fontFamilyFallback: font == AppFontPreference.douyinSans
           ? const ['HarmonyOS Sans']

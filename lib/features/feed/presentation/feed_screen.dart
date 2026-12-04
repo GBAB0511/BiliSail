@@ -25,6 +25,8 @@ import 'home_content.dart';
 import 'home_channel_swipe.dart';
 import 'popular_feed.dart';
 import 'feed_video_grid.dart';
+import 'feed_card_motion.dart';
+import 'feed_skeleton.dart';
 import 'dynamic_author_filter.dart';
 
 typedef _FeedContent = ({
@@ -178,7 +180,9 @@ final class _FeedScreenState extends ConsumerState<FeedScreen> {
           widget.channel == HomeChannel.dynamic ||
           widget.channel == HomeChannel.videoDynamic,
       isSignedIn: widget.isSignedIn,
-      child: content,
+      // One tilt subscription and one entrance registry for the whole feed,
+      // shared by the recommended grid and every channel page below it.
+      child: FeedCardMotion(child: content),
     );
   }
 }
@@ -237,9 +241,9 @@ final class _HomeChannelPageState extends ConsumerState<_HomeChannelPage> {
       _gridVersion = null;
       _grid = null;
     }
-    if (feed.channel != channel) return status(const StateView.loading());
+    if (feed.channel != channel) return const SliverFeedSkeleton();
     return feed.items.when(
-      loading: () => status(const StateView.loading()),
+      loading: () => const SliverFeedSkeleton(),
       error: (error, _) => status(
         StateView.error(
           message: error is AppFailure ? error.message : '视频加载失败，请稍后重试',

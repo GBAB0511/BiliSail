@@ -23,6 +23,7 @@ import '../../../shared/ui/workspace_link.dart';
 import '../application/feed_controller.dart';
 import '../application/recommendation_publication_time.dart';
 import '../domain/home_channel.dart';
+import 'feed_card_motion.dart';
 
 /// The grid observes list membership; each mounted card owns its feedback view.
 final class FeedVideoGrid extends ConsumerWidget {
@@ -46,16 +47,20 @@ final class FeedVideoGrid extends ConsumerWidget {
         itemCount: end - start,
         positionedBuilder: (context, offset, columns) {
           final index = start + offset;
-          return _FeedVideoCard(
-            key: ValueKey((items[index].id, index)),
-            video: items[index],
-            reporter: reporter,
-            position: index + 1,
-            row: (start + columns - 1) ~/ columns + offset ~/ columns + 1,
-            column: offset % columns + 1,
-            recommended: channel == HomeChannel.recommended,
-            onReject: onReject,
-            onUndo: onUndo,
+          return FeedCardEntrance(
+            id: items[index].id,
+            index: index,
+            child: _FeedVideoCard(
+              key: ValueKey((items[index].id, index)),
+              video: items[index],
+              reporter: reporter,
+              position: index + 1,
+              row: (start + columns - 1) ~/ columns + offset ~/ columns + 1,
+              column: offset % columns + 1,
+              recommended: channel == HomeChannel.recommended,
+              onReject: onReject,
+              onUndo: onUndo,
+            ),
           );
         },
       );
