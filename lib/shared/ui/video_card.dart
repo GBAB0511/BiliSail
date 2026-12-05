@@ -9,7 +9,6 @@ import '../../features/comments/domain/comment_time.dart';
 import 'bili_icons.dart';
 import 'app_cover_image.dart';
 import 'bili_badges.dart';
-import 'card_tilt.dart';
 import 'highlighted_text.dart';
 import 'video_card_cover.dart';
 import 'video_card_interaction_scope.dart';
@@ -269,17 +268,14 @@ final class _VideoCardState extends State<VideoCard> {
       builder: (context, constraints) =>
           _buildCard(context, constraints.maxWidth),
     );
-    // One layer of the shared device tilt for the whole card. Inside it, the
-    // cover adds a little more rotation, which is what reads as depth.
-    final tilted = CardTilt(depth: 1, child: card);
     // The scale wraps the cached card so a press rebuilds this shell only; the
     // card subtree is an identical widget instance and is skipped.
-    if (widget.feedback != null || shouldReduceMotion(context)) return tilted;
+    if (widget.feedback != null || shouldReduceMotion(context)) return card;
     return AnimatedScale(
       scale: _pressed ? AppMotion.pressScale : 1,
       duration: AppMotion.press,
       curve: AppMotion.enterCurve,
-      child: tilted,
+      child: card,
     );
   }
 
@@ -356,59 +352,53 @@ final class _VideoCardState extends State<VideoCard> {
                       ),
                       background: coverImage,
                     ),
-                    null => CardTilt(
-                      // Adds 0.6° on top of the card's 2.4°, enough for the
-                      // cover to read as slightly raised, small enough that the
-                      // rounded corners never pull away from the card.
-                      depth: .25,
-                      child: VideoCardCover(
-                        video: video,
-                        progress: progress,
-                        borderRadius: cardTheme.coverRadius,
-                        showWatchLaterButton: widget.showWatchLaterButton,
-                        focused: _focused,
-                        hovered: _hovered,
-                        // VideoCardCover clips the complete cover and overlays.
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            coverImage,
-                            // A one-pixel highlight along the top edge is the
-                            // glass "edge" without a material layer: painted
-                            // once, no blur, no extra compositing.
-                            Positioned(
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              height: 1,
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.centerLeft,
-                                      end: Alignment.centerRight,
-                                      colors: [
-                                        Colors.transparent,
-                                        cardTheme.coverHighlight,
-                                        Colors.transparent,
-                                      ],
-                                    ),
+                    null => VideoCardCover(
+                      video: video,
+                      progress: progress,
+                      borderRadius: cardTheme.coverRadius,
+                      showWatchLaterButton: widget.showWatchLaterButton,
+                      focused: _focused,
+                      hovered: _hovered,
+                      // VideoCardCover clips the complete cover and overlays.
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          coverImage,
+                          // A one-pixel highlight along the top edge is the
+                          // glass "edge" without a material layer: painted
+                          // once, no blur, no extra compositing.
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 1,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.centerLeft,
+                                    end: Alignment.centerRight,
+                                    colors: [
+                                      Colors.transparent,
+                                      cardTheme.coverHighlight,
+                                      Colors.transparent,
+                                    ],
                                   ),
                                 ),
                               ),
                             ),
-                            if (video.duration > Duration.zero)
-                              Positioned(
-                                right: 6,
-                                // Clear the progress hairline at the bottom.
-                                bottom: progress == null ? 6 : 8,
-                                child: _DurationLabel(
-                                  text: durationLabel(video.duration),
-                                  theme: cardTheme,
-                                ),
+                          ),
+                          if (video.duration > Duration.zero)
+                            Positioned(
+                              right: 6,
+                              // Clear the progress hairline at the bottom.
+                              bottom: progress == null ? 6 : 8,
+                              child: _DurationLabel(
+                                text: durationLabel(video.duration),
+                                theme: cardTheme,
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                   },

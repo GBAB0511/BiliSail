@@ -166,7 +166,6 @@ final class AppSettings {
     this.defaultShowComments = false,
     this.autoCollapsePlaybackSidebar = false,
     this.videoCardHoverPlayback = true,
-    this.feedCardTilt = true,
     bool? continuousPlayback,
     this.continuousRelatedPlayback = false,
     PlaybackMode? playbackMode,
@@ -255,7 +254,6 @@ final class AppSettings {
     this.defaultDynamicTab = DynamicPageTab.dynamic,
     this.allowConcurrentPlayback = false,
     this.videoCardHoverPlayback = true,
-    this.feedCardTilt = true,
     this.highEnergyProgressEnabled = false,
     this.danmakuArea = 0.75,
     this.danmakuFontScale = 1.0,
@@ -389,9 +387,6 @@ final class AppSettings {
   final bool autoCollapsePlaybackSidebar;
   final bool videoCardHoverPlayback;
 
-  /// Subtle gyroscopic tilt of feed cards. Only Android exposes a
-  /// fused rotation vector; other platforms ignore it.
-  final bool feedCardTilt;
   final bool continuousPlayback;
   final bool continuousRelatedPlayback;
   final PlaybackMode playbackMode;
@@ -517,7 +512,6 @@ final class AppSettings {
     bool? defaultShowComments,
     bool? autoCollapsePlaybackSidebar,
     bool? videoCardHoverPlayback,
-    bool? feedCardTilt,
     bool? continuousPlayback,
     bool? continuousRelatedPlayback,
     PlaybackMode? playbackMode,
@@ -624,7 +618,6 @@ final class AppSettings {
         autoCollapsePlaybackSidebar ?? this.autoCollapsePlaybackSidebar,
     videoCardHoverPlayback:
         videoCardHoverPlayback ?? this.videoCardHoverPlayback,
-    feedCardTilt: feedCardTilt ?? this.feedCardTilt,
     playbackMode:
         playbackMode ??
         (continuousPlayback != null

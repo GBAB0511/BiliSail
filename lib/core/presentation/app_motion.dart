@@ -38,9 +38,5 @@ abstract final class AppMotion {
   /// from the frame the list lands on.
   static const entranceOffset = 0.026;
 
-  /// Sensor deflection is already filtered; this only widens the visual
-  /// response so a small hand movement still reads as depth.
-  static const tiltSettle = Duration(milliseconds: 260);
-
   static const enterCurve = Curves.easeOutCubic;
 }

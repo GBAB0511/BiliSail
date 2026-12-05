@@ -793,13 +793,6 @@ final class _SettingsCategoryPageState
             ),
           ),
         ],
-        if (defaultTargetPlatform == TargetPlatform.android)
-          _toggle(
-            '信息流卡片倾斜视差',
-            s.feedCardTilt,
-            controller.setFeedCardTilt,
-            '手持设备轻微倾斜时，首页视频卡片产生细微的空间倾斜。关闭后卡片完全静止，可减少传感器耗电。',
-          ),
       ],
     ),
   ];

@@ -18,7 +18,6 @@ class MainActivity : AudioServiceActivity() {
     private var pictureInPicture: PictureInPictureHandler? = null
     private var appRequestDevice: AppRequestDeviceHandler? = null
     private var foldState: FoldStateHandler? = null
-    private var deviceTilt: DeviceTiltHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -43,7 +42,6 @@ class MainActivity : AudioServiceActivity() {
         mobileWindow = MobileWindowHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         pictureInPicture = PictureInPictureHandler(this, flutterEngine.dartExecutor.binaryMessenger)
         foldState = FoldStateHandler(this, flutterEngine.dartExecutor.binaryMessenger)
-        deviceTilt = DeviceTiltHandler(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onResume() {
@@ -98,8 +96,6 @@ class MainActivity : AudioServiceActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         foldState?.close()
         foldState = null
-        deviceTilt?.close()
-        deviceTilt = null
         appRequestDevice?.close()
         appRequestDevice = null
         surfaceBenchmarks?.close()

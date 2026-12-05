@@ -247,8 +247,6 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(autoCollapsePlaybackSidebar: value));
   Future<void> setVideoCardHoverPlayback(bool value) =>
       update((current) => current.copyWith(videoCardHoverPlayback: value));
-  Future<void> setFeedCardTilt(bool value) =>
-      update((current) => current.copyWith(feedCardTilt: value));
 
   Future<void> setContinuousRelatedPlayback(bool value) =>
       update((current) => current.copyWith(continuousRelatedPlayback: value));
