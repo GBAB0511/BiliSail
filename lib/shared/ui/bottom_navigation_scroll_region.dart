@@ -210,8 +210,8 @@ class BottomNavigationSlot extends StatelessWidget {
                 ignoring: !interactive,
                 child: FractionalTranslation(
                   translation: Offset(0, 1 - progress),
-                  // 胶囊高度由外壳的同一条标签进度驱动，这里不再套 AnimatedSize，
-                  // 否则两层补间叠加会拖慢文字收起、也让回顶按钮与高度不同步。
+                  // 胶囊高度由外壳的弹簧进度驱动，这里不再套 AnimatedSize，
+                  // 否则两层动画叠加会拖慢文字收起、也让回顶按钮与高度不同步。
                   child: Padding(
                     padding: EdgeInsets.only(bottom: floatingGap),
                     child: child,

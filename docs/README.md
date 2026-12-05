@@ -14,6 +14,7 @@
 | --- | --- |
 | [Liquid Glass 设计语言](ui-redesign/liquid-glass-design-language.md) | 全局视觉规范：材质边界、唯一配置入口、信息流卡片、浮层检查与降级验收 |
 | [UI 设计规范](ui-redesign/ui-design-spec.md) | 数值基线：色阶与对比度、六级字号、间距/圆角角色、深度层级、弹簧与手势参数、组件规格与自检清单 |
+| [底部导航文字显隐动画](ui-redesign/bottom-navigation-label-reveal-2026-12-05.md) | 滚动离开顶部时的标签淡出与胶囊收放：信号登记、单进度驱动、降级路径与参数速查 |
 | [精选视频流接入提案](ui-redesign/featured-video-feed-2026-11-28.md) | Windows 精选与移动 Story 请求、游客抽样、宽窄屏样式稿及播放手势设计 |
 | [互动视频](validation/interactive-video.md) | 剧情节点与片尾选项、同 CID 分支、公开只读验证 |
 | [macOS 评论选图与窗口归属](validation/macos-comment-image-picker-2026-11-18.md) | 显式调用视图、异步 sheet、重入／关闭保护和平台验证边界 |
