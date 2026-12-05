@@ -357,9 +357,10 @@ final class _VideoCardState extends State<VideoCard> {
                       background: coverImage,
                     ),
                     null => CardTilt(
-                      // Adds 0.4° on top of the card's 0.8°, so the cover reads
-                      // as sitting slightly above the card surface.
-                      depth: .5,
+                      // Adds 0.6° on top of the card's 2.4°, enough for the
+                      // cover to read as slightly raised, small enough that the
+                      // rounded corners never pull away from the card.
+                      depth: .25,
                       child: VideoCardCover(
                         video: video,
                         progress: progress,

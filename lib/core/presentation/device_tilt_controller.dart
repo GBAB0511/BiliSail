@@ -22,17 +22,21 @@ import '../platform/device_tilt_service.dart';
 final class DeviceTiltController extends ChangeNotifier {
   DeviceTiltController([this._service = const DeviceTiltService()]);
 
-  /// Deflection that counts as "fully tilted". ~24° covers an intentional
-  /// wrist movement while leaving normal reading wobble inside the curve.
-  static const _fullTilt = 0.42;
+  /// Deflection that counts as "fully tilted": ~8.6°.
+  ///
+  /// The first version used 24°, which mapped the 4-6° that a wrist actually
+  /// moves while reading to a deflection of 0.2 — under a tenth of a degree of
+  /// rotation, i.e. nothing visible. A hand tilting the phone on purpose now
+  /// reaches the top of the curve, and small movements still stay proportional.
+  static const _fullTilt = 0.15;
 
   /// Angles below this are treated as level; it absorbs the residual noise of
   /// a hand that is trying to hold still.
-  static const _deadZone = 0.015;
+  static const _deadZone = 0.006;
 
   /// Filter weight for each sample. Low enough to kill tremor, high enough that
-  /// the card follows the hand within about 100 ms.
-  static const _smoothing = 0.24;
+  /// the card follows the hand within about 70 ms.
+  static const _smoothing = 0.3;
 
   /// Minimum gap between notifications (~30 Hz).
   static const _emitInterval = Duration(milliseconds: 33);
@@ -196,9 +200,15 @@ final class DeviceTiltController extends ChangeNotifier {
     });
   }
 
-  /// Maximum rotation in radians for a fully deflected card at `depth` 1.
+  /// Rotation in radians for a fully deflected card at `depth` 1.
+  ///
+  /// 2.4° at the body. The visible signal is the perspective keystone, not the
+  /// angle: a 180 dp card puts its near edge ~4 dp taller than its far edge at
+  /// full deflection, which reads as depth without looking like a wobbling
+  /// panel. The cover adds 0.6° more through a nested [depth], enough to
+  /// separate it from the card surface without opening a gap at its corners.
   static double rotationFor(double deflection, double depth) =>
-      deflection * math.pi / 180 * .8 * depth;
+      deflection * math.pi / 180 * 2.4 * depth;
 
   @override
   void dispose() {

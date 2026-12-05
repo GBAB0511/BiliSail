@@ -50,7 +50,7 @@ final class CardTiltScope extends InheritedWidget {
 
 /// Applies the shared device tilt to one layer of a card.
 ///
-/// [depth] scales the deflection: the card body uses 1.0 (up to 0.8°) and the
+/// [depth] scales the deflection: the card body uses 1.0 (up to 2.4°) and the
 /// cover adds more on top, which is what makes the cover appear to sit slightly
 /// above the card surface. Nested layers add up, so the cover must use a depth
 /// greater than the body only by the amount wanted on top of it.
@@ -76,15 +76,17 @@ final class CardTilt extends StatelessWidget {
         final y = controller.y;
         if (x == 0 && y == 0) return child!;
         final matrix = Matrix4.identity()
-          // A small perspective entry gives the rotated card a near/far edge
-          // instead of a flat skew.
-          ..setEntry(3, 2, .0016)
+          // The perspective entry is what actually makes the tilt visible: at a
+          // couple of degrees the in-plane movement is sub-pixel, and all the
+          // eye gets is this near/far keystone. 0.0026 keeps it readable
+          // without turning the card into a trapezoid.
+          ..setEntry(3, 2, .0026)
           ..rotateX(-DeviceTiltController.rotationFor(y, depth))
           ..rotateY(DeviceTiltController.rotationFor(x, depth));
         return Transform(
           alignment: Alignment.center,
           transform: matrix,
-          child: child,
+          child: child!,
         );
       },
     );

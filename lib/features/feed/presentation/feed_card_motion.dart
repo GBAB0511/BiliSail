@@ -135,7 +135,7 @@ final class _FeedCardEntranceState extends State<FeedCardEntrance>
     // Only the first row staggers; anything further down starts immediately so
     // content scrolled into view never waits on an animation.
     final steps = widget.index < AppMotion.maxStaggerSteps ? widget.index : 0;
-    final delay = AppMotion.stagger * steps;
+    final delay = AppMotion.entranceLead + AppMotion.stagger * steps;
     final total = AppMotion.entrance + delay;
     final controller = AnimationController(vsync: this, duration: total);
     final curved = CurvedAnimation(
