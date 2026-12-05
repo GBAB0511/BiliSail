@@ -39,7 +39,7 @@
         <activity-alias
             android:name="dev.bilisail.bilisail.LauncherDefault"
             android:targetActivity=".MainActivity"
-            android:enabled="true"
+            android:enabled="${bilisailDefaultIconEnabled}"
             android:exported="true"
             android:label="${bilisailAppLabel}"
             android:icon="@mipmap/ic_launcher">
@@ -55,6 +55,31 @@
             android:exported="true"
             android:label="${bilisailAppLabel}"
             android:icon="@mipmap/ic_launcher_bilibili">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Development installs: same targets, artwork carries a DEBUG badge. -->
+        <activity-alias
+            android:name="dev.bilisail.bilisail.LauncherDefaultTest"
+            android:targetActivity=".MainActivity"
+            android:enabled="${bilisailDebugIconEnabled}"
+            android:exported="true"
+            android:label="${bilisailAppLabel}"
+            android:icon="@mipmap/ic_launcher_test">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="dev.bilisail.bilisail.LauncherBilibiliTest"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${bilisailAppLabel}"
+            android:icon="@mipmap/ic_launcher_bilibili_test">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

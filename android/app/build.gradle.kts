@@ -85,6 +85,12 @@ android {
         applicationId = "dev.bilisail.bilisail"
         applicationIdSuffix = if (isDevelopmentBuild) ".test" else null
         manifestPlaceholders["bilisailAppLabel"] = if (isDevelopmentBuild) "BiliSail 测试版" else "BiliSail"
+        // Development installs carry a DEBUG-badged launcher icon; the two alias
+        // sets are mutually exclusive so only one entry shows in the launcher.
+        manifestPlaceholders["bilisailDefaultIconEnabled"] =
+            if (isDevelopmentBuild) "false" else "true"
+        manifestPlaceholders["bilisailDebugIconEnabled"] =
+            if (isDevelopmentBuild) "true" else "false"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
@@ -111,6 +117,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A plain `flutter build apk --debug` is also a development install.
+            manifestPlaceholders["bilisailDefaultIconEnabled"] = "false"
+            manifestPlaceholders["bilisailDebugIconEnabled"] = "true"
+        }
         release {
             signingConfig = signingConfigs.getByName(if (isDevelopmentBuild || usePreviewSigning) "debug" else "release")
         }

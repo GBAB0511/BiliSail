@@ -80,4 +80,20 @@ Windows 普通入口 Debug 构建通过，随后用同一产物启动并热重�
 - 已检查相关文档的 206 个本地链接与 `git diff --check`。
 - 对最终开发 Release APK 另用 `aapt dump xmltree/resources` 检查两个别名、默认启用状态和目标 Activity；从 APK 解码两套共 10 张原生图标，48/72/96/144/192px 均保留，alpha 与浅/深背景上的可见像素均与各自源图缩放一致（打包工具会归零少数全透明像素的隐藏 RGB），确认资源压缩没有移除备选尺寸。
 
-未验证：Android 实机桌面切换、旧版覆盖升级后的固定图标和位置；iPhone/iPad、macOS、Linux 的原生构建与设备显示；Windows 固定任务栏/桌面快捷方式缓存和跨 DPI 显示。Windows 集成测试证明原生调用和选择状态闭环，不能代替各系统 Shell 视觉验收。没有修改播放输出或测量播放性能。
+## 开发包 DEBUG 徽标（2026-12-05）
+
+Debug 构建与 `BiliSail 测试版`（`bilisailDevelopmentBuild=true`，包名带 `.test`）的桌面图标在右下角带一枚深色圆角 `DEBUG` 标签，正式包完全不变。
+
+复用现有别名机制，没有新增 MethodChannel 方法或设置项：
+
+- 清单增加第二组 `LauncherDefaultTest` / `LauncherBilibiliTest`，分别指向 `@mipmap/ic_launcher_test` 与 `@mipmap/ic_launcher_bilibili_test`；两组各含两个别名，同一时刻只启用一组，桌面仍只有一个入口。
+- Gradle 用 `bilisailDefaultIconEnabled` / `bilisailDebugIconEnabled` 两个 manifest placeholder 控制默认启用状态：`debug` 构建类型或 `isDevelopmentBuild` 时启用测试组，其余启用正式组。
+- `AppIconHandler` 以 `BuildConfig.DEBUG || packageName.endsWith(".test")` 选择别名集与 TaskDescription 位图；`setIcon` 一次性把四个组件设成目标启用、其余禁用（API 33+ 走 `setComponentEnabledSettings`，旧系统先启用目标再禁用其余）。
+- Debug 与 Release 共用正式包名时，`install -r` 会保留旧的组件启用状态；原生层在启动时核对，若启用组与当前构建不符就按当前可见选择重新落位。
+- 徽标资源由 [generate_debug_badges.py](../../tool/generate_debug_badges.py) 生成，`uv run --with pillow==12.3.0 python tool/generate_debug_badges.py`；色板取画布深色 `#141D27`，标签宽 0.58H、高 0.24H、右下边距 0.05H，4 倍超采样后输出五种密度。只写 `*_test` 图标，其他平台与原始图稿不受影响。
+
+验证：`flutter build apk --debug` 通过；emulator-5554（API 37）安装后在桌面看到带 `DEBUG` 徽标的图标且只有一个入口；启动后组件状态为 `LauncherDefaultTest` 启用、其余三个禁用；设置页切到「粉红小电视」后变为 `LauncherBilibiliTest` 启用，桌面图标变为带同款徽标的粉红小电视；重启应用后设置保持该选择，切回「哔帆」状态再次正确翻转。日志无 Flutter 异常。
+
+边界：设置页预览仍用原始 PNG，不叠加徽标；其他平台未加徽标；桌面固定快捷方式、旧版覆盖升级后的图标缓存未验证。
+
+旧记录中的未验证项：Android 实机桌面切换、旧版覆盖升级后的固定图标和位置；iPhone/iPad、macOS、Linux 的原生构建与设备显示；Windows 固定任务栏/桌面快捷方式缓存和跨 DPI 显示。Windows 集成测试证明原生调用和选择状态闭环，不能代替各系统 Shell 视觉验收。没有修改播放输出或测量播放性能。
