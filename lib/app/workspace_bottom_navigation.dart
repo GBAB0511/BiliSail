@@ -29,11 +29,86 @@ class WorkspaceBottomNavigation extends StatefulWidget {
     required this.awayFromTop,
     required this.iconBuilder,
     required this.glass,
+    required this.navBarInset,
     this.debugTools,
     this.onOpenDebugTools,
-    this.showFeaturedNavigation = true,
-    this.showDynamicNavigation = true,
   });
+
+  /// 系统底部导航区（小白条/三键）的高度。
+  ///
+  /// 组件位于 `GlassScaffold` 的 bottomBar `SafeArea` 之内，`padding.bottom`
+  /// 已被消费、`viewPadding.bottom` 也被 `removePadding` 连带清零，读不到这个
+  /// 值；由外壳（SafeArea 之上）传入，用于把底部间隙的基准放到屏幕物理底边。
+  final double navBarInset;
+
+  /// 标签项（含诊断入口）的数量上限。搜索按钮是右侧独立入口，不占名额。
+  /// 外壳用同一常量裁剪 sections；几何（高度与底部间隙）也按它推导。
+  static const maxTabs = 5;
+
+  /// 参考图（带文字状态）实测比例，H 为胶囊高度：项宽 1.566H、圆按钮 H、
+  /// 按钮与胶囊间隙 0.35H、左右外边距各 0.42H。无文字状态用 2:1 的项宽。
+  static const _labeledAspect = 1.566;
+  static const _compactAspect = 2.0;
+  static const _buttonRatio = 1.0;
+  static const _gapRatio = 0.35;
+  static const _edgeRatio = 0.42;
+
+  /// 胶囊高度钳制：紧凑态下限/上限与标注态上限。
+  static const _minCompactHeight = 34.0;
+  static const _maxCompactHeight = 56.0;
+  static const _maxLabeledHeight = 72.0;
+
+  /// 底部间隙上限：标注态高度上限下的胶囊水平内边距。
+  ///
+  /// 项数少于上限时胶囊变窄、搜索按钮右边距随之增大，底部间隙若照搬会
+  /// 把胶囊抬得过高；钳到「最宽配置下的最大右边距」即可。
+  static const _maxBottomGap = _maxLabeledHeight * _edgeRatio;
+
+  /// [maxTabs] 个槽位、指定可用宽度下，紧凑（纯图标）形态的胶囊高度。
+  static double _compactHeightFor(double maxWidth) {
+    double heightFor(double aspect) =>
+        maxWidth /
+        (maxTabs * aspect + _buttonRatio + _gapRatio + _edgeRatio * 2);
+    return heightFor(_compactAspect)
+        .clamp(_minCompactHeight, _maxCompactHeight);
+  }
+
+  /// [maxTabs] 个槽位、指定可用宽度下，带文字形态的胶囊高度。
+  static double labeledHeightFor(double maxWidth) => heightFor(
+    maxWidth,
+    _labeledAspect,
+  ).clamp(_compactHeightFor(maxWidth), _maxLabeledHeight);
+
+  static double heightFor(double maxWidth, double aspect) =>
+      maxWidth / (maxTabs * aspect + _buttonRatio + _gapRatio + _edgeRatio * 2);
+
+  /// 胶囊离屏幕底边的浮动间隙。
+  ///
+  /// 取带文字形态布局下搜索按钮右缘到屏幕右边的距离（与左右留白对称），
+  /// 并钳制到 [_maxBottomGap]：项数少于上限时胶囊变窄、右边距随之增大，
+  /// 照搬会把胶囊抬得离屏幕底边过远。
+  static double bottomGapFor(double maxWidth, int tabCount) {
+    final height = labeledHeightFor(maxWidth);
+    final edge = height * _edgeRatio;
+    final innerWidth = math.max(0.0, maxWidth - edge * 2);
+    final availableForTabs = math.max(
+      0.0,
+      innerWidth - (height * _buttonRatio + height * _gapRatio),
+    );
+    final tabWidth = tabCount <= 0
+        ? 0.0
+        : math.min(height * _labeledAspect, availableForTabs / tabCount);
+    final barWidth =
+        (tabWidth * tabCount +
+                height * _gapRatio +
+                height * _buttonRatio +
+                edge * 2)
+            .clamp(0.0, maxWidth)
+            .toDouble();
+    // 胶囊水平居中，搜索按钮贴胶囊右内侧：右边距 = 半侧外边距 + 胶囊内边距。
+    final rightMargin = (maxWidth - barWidth) / 2 + edge;
+    return math.min(rightMargin, _maxBottomGap);
+  }
 
   final List<WorkspaceSection> sections;
   final int selectedIndex;
@@ -55,8 +130,6 @@ class WorkspaceBottomNavigation extends StatefulWidget {
 
   final DebugToolsEntry? debugTools;
   final VoidCallback? onOpenDebugTools;
-  final bool showFeaturedNavigation;
-  final bool showDynamicNavigation;
 
   @override
   State<WorkspaceBottomNavigation> createState() =>
@@ -66,14 +139,6 @@ class WorkspaceBottomNavigation extends StatefulWidget {
 final class _WorkspaceBottomNavigationState
     extends State<WorkspaceBottomNavigation>
     with TickerProviderStateMixin {
-  /// 参考图（带文字状态）实测比例，H 为胶囊高度：项宽 1.566H、圆按钮 H、
-  /// 按钮与胶囊间隙 0.35H、左右外边距各 0.42H。无文字状态用 2:1 的项宽。
-  static const _labeledAspect = 1.566;
-  static const _compactAspect = 2.0;
-  static const _buttonRatio = 1.0;
-  static const _gapRatio = 0.35;
-  static const _edgeRatio = 0.42;
-
   /// 高度弹簧：刚度 320、阻尼比约 0.95。
   ///
   /// 阻尼比接近 1，收尾单调、过冲在千分之一以内，看不出弹跳；约 300ms
@@ -218,7 +283,9 @@ final class _WorkspaceBottomNavigationState
     final colors = Theme.of(context).colorScheme;
     final diagnostics = widget.debugTools;
     final unselected = colors.onSurface.withValues(alpha: 0.82);
-    final selected = widget.highlighted ? colors.onSurface : unselected;
+    // 玻璃与普通形态的选中项统一使用主题主色（BiliSail 粉），只改变图标和
+    // 文字颜色；指示器仍沿用现有玻璃材质预设，不额外叠加新的色彩层。
+    final selected = widget.highlighted ? colors.primary : unselected;
     final plainUnselected = colors.onSurface.withValues(alpha: 0.72);
     final plainSelected = widget.highlighted ? colors.primary : plainUnselected;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -237,24 +304,32 @@ final class _WorkspaceBottomNavigationState
     return LayoutBuilder(
       builder: (context, constraints) {
         final tabCount = widget.sections.length + (diagnostics == null ? 0 : 1);
-        // 高度按「所有可隐藏入口都显示」的槽位数反推：设置里关掉精选或动态
-        // 只应让胶囊变短，不能让整条导航长高。
-        final slotCount =
-            tabCount +
-            (widget.showFeaturedNavigation ? 0 : 1) +
-            (widget.showDynamicNavigation ? 0 : 1);
+        // 高度按标签项上限（[WorkspaceBottomNavigation.maxTabs]）的槽位数
+        // 反推：设置里增减入口只改变胶囊长度，不能让整条导航长高或变矮。
         final maxWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : 400.0;
-        double heightFor(double aspect) =>
-            maxWidth /
-            (slotCount * aspect + _buttonRatio + _gapRatio + _edgeRatio * 2);
-        final compactHeight = heightFor(_compactAspect)
-            .clamp(34.0, 56.0)
-            .toDouble();
-        final labeledHeight = heightFor(_labeledAspect)
-            .clamp(compactHeight, 72.0)
-            .toDouble();
+        final compactHeight = WorkspaceBottomNavigation._compactHeightFor(
+          maxWidth,
+        ).toDouble();
+        final labeledHeight = WorkspaceBottomNavigation.labeledHeightFor(
+          maxWidth,
+        ).toDouble();
+        // 底部间隙：带文字形态下搜索按钮右缘到屏幕右边的距离（钳制上限），
+        // 与左右留白对称。项数变化会改变该值，这里随布局一起重算。
+        final bottomGap = WorkspaceBottomNavigation.bottomGapFor(
+          maxWidth,
+          tabCount,
+        );
+        // 底边以屏幕物理底边为基准，与右边距同一参照：先扣除小白条占掉的
+        // 高度，剩余才是安全区之上的间隙；间隙不足时胶囊沿 Transform 下沉到
+        // 手势条区域（内容已延伸到该区域，玻璃照常采样）。三键导航的整条
+        // 区域都是系统按钮，胶囊不下沉。
+        final navInset = widget.navBarInset;
+        final dip = navInset > 0 && navInset < 40
+            ? math.max(0.0, navInset - bottomGap)
+            : 0.0;
+        final gapAboveSafe = math.max(0.0, bottomGap - navInset);
 
         // 图标与字号只取「带文字」形态的尺寸：形变时图标不跟着缩放，
         // 由位置补偿表达两种排布，避免紧凑态图标被压小或跳动。
@@ -276,18 +351,24 @@ final class _WorkspaceBottomNavigationState
 
             final barHeight =
                 compactHeight + (labeledHeight - compactHeight) * reveal;
-            final horizontalPadding = barHeight * _edgeRatio;
-            final spacing = barHeight * _gapRatio;
+            final horizontalPadding =
+                barHeight * WorkspaceBottomNavigation._edgeRatio;
+            final spacing = barHeight * WorkspaceBottomNavigation._gapRatio;
 
             if (!widget.glass) {
-              return _buildPlainBar(
-                colors: colors,
-                selectedColor: plainSelected,
-                unselectedColor: plainUnselected,
-                barHeight: 60 + (52 - 60) * morph,
-                labelAlpha: labelAlpha,
-                occupancy: occupancy,
-                onTap: handleTap,
+              return Padding(
+                padding: EdgeInsets.only(bottom: gapAboveSafe),
+                child: _buildPlainBar(
+                  colors: colors,
+                  selectedColor: plainSelected,
+                  unselectedColor: plainUnselected,
+                  barHeight: barHeight,
+                  iconSize: iconSize,
+                  labelFontSize: labelFontSize,
+                  labelAlpha: labelAlpha,
+                  occupancy: occupancy,
+                  onTap: handleTap,
+                ),
               );
             }
 
@@ -296,10 +377,14 @@ final class _WorkspaceBottomNavigationState
             final innerWidth = math.max(0.0, maxWidth - horizontalPadding * 2);
             final availableForTabs = math.max(
               0.0,
-              innerWidth - (barHeight * _buttonRatio + spacing),
+              innerWidth -
+                  (barHeight * WorkspaceBottomNavigation._buttonRatio +
+                      spacing),
             );
-            final labeledTabWidth = labeledHeight * _labeledAspect;
-            final compactTabWidth = compactHeight * _compactAspect;
+            final labeledTabWidth =
+                labeledHeight * WorkspaceBottomNavigation._labeledAspect;
+            final compactTabWidth =
+                compactHeight * WorkspaceBottomNavigation._compactAspect;
             final tabWidth = math.min(
               compactTabWidth +
                   (labeledTabWidth - compactTabWidth) * widthMorph,
@@ -309,7 +394,7 @@ final class _WorkspaceBottomNavigationState
             final barWidth =
                 (tabWidth * tabCount +
                         spacing +
-                        barHeight * _buttonRatio +
+                        barHeight * WorkspaceBottomNavigation._buttonRatio +
                         horizontalPadding * 2)
                     .clamp(0.0, maxWidth)
                     .toDouble();
@@ -378,41 +463,51 @@ final class _WorkspaceBottomNavigationState
               placement: GlassExtraButtonPlacement.right,
             );
 
-            return Center(
-              heightFactor: 1,
-              child: SizedBox(
-                width: barWidth,
-                child: GlassTabBar.bottom(
-                  tabs: tabs,
-                  selectedIndex: widget.selectedIndex,
-                  showIndicator: widget.highlighted,
-                  magnification: widget.highlighted ? 1.08 : 1,
-                  selectedIconColor: selected,
-                  unselectedIconColor: unselected,
-                  extraButton: extraButton,
-                  // 沿用 Apple 在 iOS 26 模拟器上标定的材质预设。
-                  settings: dark
-                      ? LiquidGlassSettings.ios26Dark
-                      : LiquidGlassSettings.ios26Light,
-                  indicatorSettings: LiquidGlassSettings.ios26Indicator,
-                  indicatorColor: dark
-                      ? const Color(0x24FFFFFF)
-                      : const Color(0xF7EDEFF5),
-                  barHeight: barHeight,
-                  verticalPadding: 0,
-                  barBorderRadius: barHeight / 2,
-                  // 指示器随胶囊一起收放：高度留出同比例内缩，圆角始终是胶囊，
-                  // 宽度由项宽驱动，不会跳变或错位。
-                  indicatorExpansion: EdgeInsets.symmetric(
-                    vertical: barHeight * 0.09,
+            // 胶囊到屏幕物理底边的距离 = 搜索按钮右边距（见 [bottomGapFor]）：
+            // 小白条占的高度先从间隙里扣除，不足的部分用 Transform 下沉补齐
+            // （Transform 只影响绘制与点击，不参与布局，槽位的滑出动画按子树
+            // 高度平移，隐藏时胶囊仍完全落到屏幕之外）。
+            return Transform.translate(
+              offset: Offset(0, dip),
+              child: Padding(
+                padding: EdgeInsets.only(bottom: gapAboveSafe),
+                child: Center(
+                  heightFactor: 1,
+                  child: SizedBox(
+                    width: barWidth,
+                    child: GlassTabBar.bottom(
+                      tabs: tabs,
+                      selectedIndex: widget.selectedIndex,
+                      showIndicator: widget.highlighted,
+                      magnification: widget.highlighted ? 1.08 : 1,
+                      selectedIconColor: selected,
+                      unselectedIconColor: unselected,
+                      extraButton: extraButton,
+                      // 沿用 Apple 在 iOS 26 模拟器上标定的材质预设。
+                      settings: dark
+                          ? LiquidGlassSettings.ios26Dark
+                          : LiquidGlassSettings.ios26Light,
+                      indicatorSettings: LiquidGlassSettings.ios26Indicator,
+                      indicatorColor: dark
+                          ? const Color(0x24FFFFFF)
+                          : const Color(0xF7EDEFF5),
+                      barHeight: barHeight,
+                      verticalPadding: 0,
+                      barBorderRadius: barHeight / 2,
+                      // 指示器随胶囊一起收放：高度留出同比例内缩，圆角始终是胶囊，
+                      // 宽度由项宽驱动，不会跳变或错位。
+                      indicatorExpansion: EdgeInsets.symmetric(
+                        vertical: barHeight * 0.09,
+                      ),
+                      indicatorBorderRadius: (barHeight * 0.82) / 2,
+                      horizontalPadding: horizontalPadding,
+                      tabWidth: tabWidth,
+                      tabPadding: EdgeInsets.zero,
+                      iconSize: iconSize,
+                      spacing: spacing,
+                      onTabSelected: handleTap,
+                    ),
                   ),
-                  indicatorBorderRadius: (barHeight * 0.82) / 2,
-                  horizontalPadding: horizontalPadding,
-                  tabWidth: tabWidth,
-                  tabPadding: EdgeInsets.zero,
-                  iconSize: iconSize,
-                  spacing: spacing,
-                  onTabSelected: handleTap,
                 ),
               ),
             );
@@ -499,13 +594,13 @@ final class _WorkspaceBottomNavigationState
     required Color selectedColor,
     required Color unselectedColor,
     required double barHeight,
+    required double iconSize,
+    required double labelFontSize,
     required double labelAlpha,
     required double occupancy,
     required void Function(int index) onTap,
   }) {
     final diagnostics = widget.debugTools;
-    const iconSize = 20.0;
-    const labelFontSize = 11.0;
 
     Widget entry({
       required IconData icon,
@@ -561,9 +656,10 @@ final class _WorkspaceBottomNavigationState
                 index: widget.sections.length,
                 key: const ValueKey('workspace-bottom-debug-tools'),
               ),
-            // 与玻璃形态保持同一组入口：右侧常驻搜索按钮。
+            // 与玻璃形态保持同一组入口：右侧常驻搜索按钮，按钮宽度 = 胶囊
+            // 高度（_buttonRatio = 1），随屏幕宽度同比例缩放。
             SizedBox(
-              width: 52,
+              width: barHeight,
               child: IconButton(
                 onPressed: widget.onSearch,
                 tooltip: '搜索',

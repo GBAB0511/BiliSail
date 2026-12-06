@@ -153,22 +153,19 @@ class _BottomNavigationScrollRegionState
 /// 定位、SafeArea、玻璃层隔离与 z 序全部由 [GlassScaffold] 负责，这里只做两件事：
 /// 1. 按 [visible] 把导航沿纵向滑出/滑入，隐藏时停掉内部 Ticker 并断开焦点、
 ///    语义与命中测试；
-/// 2. 在底部补出胶囊与安全区底边之间的浮动间隙。
+/// 2. 承载导航的显隐编排。胶囊与屏幕底边之间的浮动间隙由导航组件自己预留
+///    （见 `WorkspaceBottomNavigation.bottomGapFor`），槽位不再额外加边距。
 class BottomNavigationSlot extends StatelessWidget {
   const BottomNavigationSlot({
     super.key,
     required this.visibility,
     required this.keyboardOpen,
-    required this.floatingGap,
     required this.child,
   });
 
   /// 由 [BottomNavigationScrollRegion] 写入的可见性。
   final ValueListenable<bool> visibility;
   final bool keyboardOpen;
-
-  /// 胶囊下沿与槽位底边之间的距离。槽位本身贴住安全区底边。
-  final double floatingGap;
   final Widget child;
 
   @override
@@ -212,10 +209,9 @@ class BottomNavigationSlot extends StatelessWidget {
                   translation: Offset(0, 1 - progress),
                   // 胶囊高度由外壳的弹簧进度驱动，这里不再套 AnimatedSize，
                   // 否则两层动画叠加会拖慢文字收起、也让回顶按钮与高度不同步。
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: floatingGap),
-                    child: child,
-                  ),
+                  // 胶囊自身已含底部间隙；按子树整体高度平移，隐藏时胶囊
+                  // 仍完全落到安全区底边之下。
+                  child: child,
                 ),
               ),
             ),

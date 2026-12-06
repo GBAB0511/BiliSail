@@ -311,7 +311,6 @@ final class _WorkspaceChromeState extends State<_WorkspaceChrome> {
           : BottomNavigationSlot(
               visibility: _visibility,
               keyboardOpen: widget.keyboardOpen,
-              floatingGap: _BiliAppShellState._bottomNavigationGap,
               child: bar,
             ),
       // GlassScaffold 内部是 CupertinoPageScaffold，没有 Material 祖先；
@@ -331,14 +330,26 @@ final class _BiliAppShellState extends State<BiliAppShell>
   /// 这个值只用于全局浮动按钮的避让。
   static const _bottomNavigationHeight = 60.0;
 
-  /// 胶囊下沿与安全区底边之间保留的浮动间隙。
-  static const _bottomNavigationGap = 8.0;
-
-  /// 页面滚动内容需要避让的高度：胶囊标注态的最大高度（72）加浮动间隙。
+  /// 页面滚动内容需要避让的高度。
   ///
-  /// 胶囊高度随可用宽度和标签显隐在 34–72 之间变化，这里按上限预留，页面末尾
-  /// 在最宽的情形下也不会被盖住；窄窗口只是末尾多出十几像素，不会影响阅读。
-  static const _bottomNavigationReserve = 72.0 + _bottomNavigationGap;
+  /// 底边不再由 SafeArea 收进：内容延伸到手势提示线之下，手势条高度在任何
+  /// 页面都要预留；有底部导航时改为叠加胶囊的覆盖范围——胶囊到物理底边的
+  /// 距离已按间隙设计扣除小白条（见 `WorkspaceBottomNavigation.bottomGapFor`），
+  /// 覆盖 = 间隙 + 胶囊标注态高度，不再重复加手势条高度。
+  double _bottomNavigationReserve(
+    double navWidth,
+    double bottomInset,
+    bool bottomNavigation,
+  ) {
+    if (!bottomNavigation) return bottomInset;
+    final tabCount =
+        _bottomSections.length + (widget.debugTools == null ? 0 : 1);
+    // 胶囊到物理底边的距离已按间隙设计扣除小白条高度（见
+    // `WorkspaceBottomNavigation.bottomGapFor`），覆盖 = 间隙 + 胶囊标注态
+    // 高度，不再重复叠加手势条高度。
+    return WorkspaceBottomNavigation.bottomGapFor(navWidth, tabCount) +
+        WorkspaceBottomNavigation.labeledHeightFor(navWidth);
+  }
 
   final _workspace = WorkspaceTabs();
   final _tabKeys = <(String, String, String), GlobalKey>{};
@@ -400,7 +411,26 @@ final class _BiliAppShellState extends State<BiliAppShell>
   ];
 
   /// 底栏只列一级入口。设置是二级页面，入口留在「我的」和桌面侧栏。
-  List<WorkspaceSection> get _bottomSections => [..._primarySections];
+  ///
+  /// 标签项（含诊断入口）上限为 [WorkspaceBottomNavigation.maxTabs]：首页与
+  /// 「我的」是固定锚点，超限时依次丢弃 直播、动态、精选。
+  List<WorkspaceSection> get _bottomSections {
+    final sections = [..._primarySections];
+    final debugTabs = widget.debugTools == null ? 0 : 1;
+    var overflow =
+        sections.length + debugTabs - WorkspaceBottomNavigation.maxTabs;
+    if (overflow <= 0) return sections;
+    const droppable = [
+      WorkspaceSection.live,
+      WorkspaceSection.dynamic,
+      WorkspaceSection.featured,
+    ];
+    for (final section in droppable) {
+      if (overflow <= 0) break;
+      if (sections.remove(section)) overflow--;
+    }
+    return sections;
+  }
 
   void _openDebugTools(DebugToolsEntry tools) {
     Navigator.of(
@@ -1175,14 +1205,19 @@ final class _BiliAppShellState extends State<BiliAppShell>
               frameBuilder: (_, body, featuredBottomCollapsed) =>
                   // 内容在胶囊下方滚动，页面自己算不出被盖住多少；把占位高度
                   // 交给页面，由滚动容器末尾预留，避免给所有页面加固定空白。
+                  // 底边交给系统：内容延伸到手势提示线之下（标准 edge-to-edge），
+                  // 只有手势线本身画在内容上；SafeArea 不再收进底边。
                   BottomNavigationInset(
-                    height: bottomNavigation
-                        ? _BiliAppShellState._bottomNavigationReserve
-                        : 0,
+                    height: _bottomNavigationReserve(
+                      MediaQuery.sizeOf(context).width,
+                      MediaQuery.paddingOf(context).bottom,
+                      bottomNavigation,
+                    ),
                     child: MobilePlaybackStatusBar(
                       enabled: tab.isPlayback || featuredBottomCollapsed,
                       compactDisplayOnly: !featuredBottomCollapsed,
                       builder: (_) => SafeArea(
+                        bottom: false,
                         child: Column(
                           children: [
                             ...header,
@@ -2032,6 +2067,7 @@ final class _BiliAppShellState extends State<BiliAppShell>
       highlighted: highlighted,
       onSelect: onSelect,
       onSearch: () => unawaited(_openSearch()),
+      navBarInset: MediaQuery.paddingOf(context).bottom,
       awayFromTop: _scrollTop.awayFromTop,
       iconBuilder: _sectionIcon,
       glass: widget.glassIntensity != GlassIntensityPreference.off,
@@ -2039,8 +2075,6 @@ final class _BiliAppShellState extends State<BiliAppShell>
       onOpenDebugTools: diagnostics == null
           ? null
           : () => _openDebugTools(diagnostics),
-      showFeaturedNavigation: widget.showFeaturedNavigation,
-      showDynamicNavigation: widget.showDynamicNavigation,
     );
   }
 

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/presentation/motion_preferences.dart';
+import '../../../shared/ui/tab_paging_motion.dart';
 import 'search_discovery_panel.dart';
 
 /// 搜索发现页：搜索入口点击后打开的全屏页面，提交后把关键词回传给调用方。
@@ -18,8 +20,31 @@ final class SearchDiscoveryPage extends StatefulWidget {
 
 final class _SearchDiscoveryPageState extends State<SearchDiscoveryPage> {
   late final _text = TextEditingController(text: widget.initialQuery);
+  late final _focus = FocusNode();
   (Size, double)? _safeAreaViewport;
   late EdgeInsets _safeAreaPadding;
+
+  @override
+  void initState() {
+    super.initState();
+    // tabbar 搜索按钮进入本页时，工作区页面切换动画（TabPagingMotion）还在
+    // 进行中。此时请求焦点唤起的输入法与窗口动画并发，Android（实测小米
+    // HyperOS + 讯飞）会跳过或丢掉 IME 动画帧，键盘呈跳变；动画结束后再唤起
+    // 则正常。所以等入场动画时长过后再请求焦点；减少动画时页面立即落位，
+    // 无需等待。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _deferredAutofocus());
+  }
+
+  void _deferredAutofocus() {
+    if (!mounted) return;
+    if (shouldReduceMotion(context)) {
+      _focus.requestFocus();
+      return;
+    }
+    Future.delayed(TabPagingMotion.duration, () {
+      if (mounted) _focus.requestFocus();
+    });
+  }
 
   void _submit(String value) {
     final query = value.trim();
@@ -29,6 +54,7 @@ final class _SearchDiscoveryPageState extends State<SearchDiscoveryPage> {
   @override
   void dispose() {
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -63,7 +89,7 @@ final class _SearchDiscoveryPageState extends State<SearchDiscoveryPage> {
         builder: (context, value, child) => TextField(
           key: const ValueKey('search-page-input'),
           controller: _text,
-          autofocus: true,
+          focusNode: _focus,
           textInputAction: TextInputAction.search,
           onSubmitted: _submit,
           decoration: InputDecoration(

@@ -184,6 +184,11 @@ class HeaderScrollController extends ScrollController {
     if (active == _active && identical(parent, _parent)) return;
     if (_active) {
       for (final position in positions) {
+        // The outer header offset belongs to this retained list. Save it before
+        // detaching: with no inner position attached, NestedScrollView resets
+        // the shared outer viewport and returning would pair this list's old
+        // offset with an already-expanded header.
+        _offsets[position]?.saveOuter();
         _parent?.detach(position);
       }
     }
@@ -194,6 +199,22 @@ class HeaderScrollController extends ScrollController {
       for (final position in positions) {
         _parent?.attach(position);
       }
+      // Attachment changes the inner metrics during layout. Restore the paired
+      // header offset after that layout so pull-to-refresh starts only after
+      // the header expands, matching an uninterrupted scroll.
+      void restore() {
+        if (!_active) return;
+        for (final position in positions) {
+          _offsets[position]?.restoreOuter();
+        }
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        restore();
+        // NestedScrollView lays out once more after the inner position joins;
+        // repeat on the following frame so its correction cannot win.
+        WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+      });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_active) return;
@@ -271,6 +292,39 @@ class HeaderScrollOffset {
   double get pixels => _outer.pixels + inner.pixels;
   double get minScrollExtent => _outer.minScrollExtent + inner.minScrollExtent;
   double get maxScrollExtent => _outer.maxScrollExtent + inner.maxScrollExtent;
+
+  /// The outer viewport is shared by every retained list. Remember this list's
+  /// header offset before detaching, then pair it back on activation.
+  double? _savedOuterPixels;
+
+  void saveOuter() {
+    final controller = _nested.outerController;
+    if (!controller.hasClients) return;
+    final outer = controller.position;
+    if (!outer.haveDimensions) return;
+    _savedOuterPixels = outer.pixels.clamp(
+      outer.minScrollExtent,
+      outer.maxScrollExtent,
+    );
+  }
+
+  void restoreOuter() {
+    final saved = _savedOuterPixels;
+    if (saved == null) return;
+    final controller = _nested.outerController;
+    if (!controller.hasClients) return;
+    final outer = controller.position;
+    if (!outer.haveDimensions) return;
+    final target = saved.clamp(outer.minScrollExtent, outer.maxScrollExtent);
+    if ((outer.pixels - target).abs() < 0.5) return;
+    if (outer case final ScrollActivityDelegate delegate) {
+      delegate.goIdle();
+    }
+    outer.correctPixels(target);
+    // correctPixels only writes the value. The viewport listens to the
+    // position to relayout its slivers, so notify it after the frame.
+    outer.notifyListeners();
+  }
 
   void beginActivity(ScrollActivity activity) {
     final outer = _outer;
