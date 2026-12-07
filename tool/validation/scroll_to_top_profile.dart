@@ -115,7 +115,6 @@ Future<void> main() async {
             canLoadMore: false,
             contentVersion: 1,
             onLoadMore: () async {},
-            onRefresh: () async {},
             builder: (value) {
               controller = value;
               return CustomScrollView(controller: value, slivers: [grid]);
