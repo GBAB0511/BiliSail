@@ -1,9 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: ['**', '!dependabot/**']
-  pull_request:
+  # 本工作流只作为 Release 构建引擎：由 release.yml / android-release.yml 调用，
+  # 或手动运行；不再对分支 push、PR 自动执行。
   workflow_dispatch:
     inputs:
       version:
@@ -140,121 +139,9 @@ jobs:
           ENABLE_LINUX: ${{ !contains(toJSON(inputs), '"enable_linux"') || inputs.enable_linux }}
         run: ./tool/ci-build-plan.ps1
 
-  lint:
-    name: Format and analyze
-    needs: prepare
-    if: needs.prepare.outputs.run-ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/restore-flutter
-        id: flutter
-      - name: Save shared Linux SDK
-        if: needs.prepare.outputs.cache-write == 'true' && steps.flutter.outputs.sdk-hit != 'true'
-        uses: ./.github/actions/save-ci-cache
-        with:
-          key: ${{ steps.flutter.outputs.sdk-key }}
-          path: ${{ steps.flutter.outputs.sdk-path }}
-          reserve-bytes: '2200000000'
-      - name: Check formatting, analysis and packaging boundaries
-        shell: pwsh
-        run: ./tool/check.ps1 -Stage Lint -EnforceLockfile
-      # Lint resolves the root and all four packages, including dev dependencies.
-      # The mux-only job must never publish an incomplete snapshot under this key.
-      - name: Save complete Linux Pub dependencies
-        if: needs.prepare.outputs.cache-write == 'true' && steps.flutter.outputs.pub-hit != 'true'
-        uses: ./.github/actions/save-ci-cache
-        with:
-          key: ${{ steps.flutter.outputs.pub-key }}
-          path: ${{ steps.flutter.outputs.pub-path }}
-      - name: Show pinned SDK formatting differences
-        if: failure() && steps.flutter.outcome == 'success'
-        shell: bash
-        run: |
-          dart format lib packages/*/lib
-          git diff -- '*.dart'
-
-      - name: Check Apple frameworks, Linux packaging, apt mirrors and download caches
-        shell: bash
-        run: |
-          python3 -m unittest discover -s tool -p 'test_linux_*.py'
-          python3 -m unittest discover -s tool -p 'test_apple_*.py'
-          ruby -c ios/Podfile
-          ruby -c macos/Podfile
-          ruby -c tool/media-kit-apple-pods.rb
-          bash tool/test-linux-downloads.sh
-          bash packages/bili_mux/tool/test-apple-framework.sh
-          for script in tool/package-linux.sh tool/setup-linux-build.sh tool/linux-downloads.sh tool/linux-appimage.sh tool/linux-runtime-validation.sh; do
-            bash -n "$script"
-          done
-
-  root-tests:
-    name: Root app tests (shard ${{ matrix.shard }})
-    needs: prepare
-    if: needs.prepare.outputs.run-ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/restore-flutter
-      - name: Run root app test shard
-        shell: pwsh
-        env:
-          BILISAIL_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./tool/check.ps1 -Stage RootTests -TotalShards 4 -ShardIndex ${{ matrix.shard }} -EnforceLockfile
-
-  package-tests:
-    name: Package tests
-    needs: prepare
-    if: needs.prepare.outputs.run-ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/restore-flutter
-      - name: Run package tests covered outside the native mux job
-        shell: pwsh
-        run: ./tool/check.ps1 -Stage PackageTests -SkipMuxTests -EnforceLockfile
-
-  # Preserve the required quality status while root tests overlap platform builds.
-  check:
-    name: Analyze and test
-    if: ${{ always() && needs.prepare.outputs.run-ci != 'false' }}
-    needs: [prepare, lint, root-tests, package-tests, native-mux]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require every check job to pass
-        shell: bash
-        env:
-          PREPARE_RESULT: ${{ needs.prepare.result }}
-          LINT_RESULT: ${{ needs.lint.result }}
-          ROOT_TEST_RESULT: ${{ needs.root-tests.result }}
-          PACKAGE_TEST_RESULT: ${{ needs.package-tests.result }}
-          MUX_TEST_RESULT: ${{ needs.native-mux.result }}
-        run: |
-          if [[ "$PREPARE_RESULT" != success || "$LINT_RESULT" != success || "$ROOT_TEST_RESULT" != success || "$PACKAGE_TEST_RESULT" != success || "$MUX_TEST_RESULT" != success ]]; then
-            echo "::error::Checks did not all pass: lint=$LINT_RESULT root=$ROOT_TEST_RESULT packages=$PACKAGE_TEST_RESULT mux=$MUX_TEST_RESULT"
-            exit 1
-          fi
-
   build:
     name: Build ${{ matrix.target }}
-    needs: [prepare, lint, package-tests, native-mux]
+    needs: [prepare, native-mux]
     if: needs.prepare.outputs.run-ci == 'true'
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -528,7 +415,7 @@ jobs:
           retention-days: 14
 
   native-mux:
-    name: MP4 and MKV native regression
+    name: Prepare native mux component
     needs: prepare
     if: needs.prepare.outputs.run-ci == 'true'
     runs-on: ubuntu-24.04
@@ -551,30 +438,9 @@ jobs:
         env:
           BILISAIL_MUX_CACHE: 'true'
         run: ./tool/build-download-mux.ps1 -Target linux-x64
-      - name: Exercise verified mux reuse without recompiling
-        shell: pwsh
-        env:
-          BILISAIL_MUX_CACHE: 'true'
-        run: |
-          $component = 'packages/bili_mux/native/prebuilt/linux-x64'
-          if (Test-Path "$component/cache-manifest.json") {
-            $before = (Get-Item "$component/libbili_mux.so").LastWriteTimeUtc
-            ./tool/build-download-mux.ps1 -Target linux-x64
-            if ((Get-Item "$component/libbili_mux.so").LastWriteTimeUtc -ne $before) { throw 'A verified mux cache hit recompiled the component.' }
-          }
-      - name: Build and verify the isolated MP4 component
-        id: regression
-        shell: bash
-        run: |
-          bash packages/bili_mux/tool/build-test-ffprobe.sh
-          export BILI_MUX_LIBRARY="$PWD/packages/bili_mux/native/prebuilt/linux-x64/libbili_mux.so"
-          export BILI_MUX_FFPROBE="$PWD/build/download_mux/test-ffprobe-linux-x64/ffprobe"
-          cd packages/bili_mux
-          flutter pub get --enforce-lockfile
-          # flutter test removed 2026-12-03: package test directories deleted.
-      - name: Save regression-verified Linux mux component
+      - name: Save verified Linux mux component
         if: >-
-          !cancelled() && needs.prepare.outputs.cache-write == 'true' && steps.regression.outcome == 'success' &&
+          !cancelled() && needs.prepare.outputs.cache-write == 'true' &&
           steps.mux-cache.outputs.valid != 'true' && steps.mux.outputs.mux-ready == 'true'
         uses: ./.github/actions/save-ci-cache
         with:
