@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/system_media_volume.dart';
 import '../../../shared/ui/state_view.dart';
 import '../../../shared/ui/android_audio_output_settings.dart';
 import '../../../shared/ui/retained_tab_view.dart';
@@ -14,6 +15,7 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../shared/ui/playback_rate_options_setting.dart';
 import '../../../shared/ui/bottom_navigation_inset.dart';
+import '../../../shared/ui/sponsor_block_server_setting.dart';
 import '../application/settings_controller.dart';
 import '../application/app_update_controller.dart';
 import '../domain/app_update.dart';
@@ -457,6 +459,12 @@ final class _SettingsCategoryPageState
                 SponsorBlockMode.manual: '手动提示',
                 SponsorBlockMode.automatic: '自动跳过',
               }, controller.setSponsorBlockMode),
+              SponsorBlockServerSetting(
+                serverUrl: s.sponsorBlockServerUrl,
+                contentPadding: EdgeInsets.zero,
+                onChanged: (value) =>
+                    _save(() => controller.setSponsorBlockServerUrl(value)),
+              ),
               _slider(
                 '跳过按钮底部距离',
                 s.sponsorBlockBottomPadding,
@@ -876,6 +884,11 @@ final class _SettingsCategoryPageState
           controller.setFullscreenSwipeControls,
           '普通和全屏画面均可用，触摸左侧三分之一调亮度，右侧三分之一调音量',
         ),
+        if (SystemMediaVolume.isSupported)
+          _choices('右侧滑动调节', s.swipeVolumeTarget, const {
+            SwipeVolumeTarget.system: '系统音量',
+            SwipeVolumeTarget.player: '应用内播放音量',
+          }, controller.setSwipeVolumeTarget),
         PlayerControlsModeSetting(
           value: s.playerControlsMode,
           onChanged: (mode) =>
@@ -1038,27 +1051,25 @@ final class _SettingsCategoryPageState
             },
             (driver) => controller.update(
               (c) => c.copyWith(
-                androidAudioOutput: (
+                androidAudioOutput: c.androidAudioOutput.copyWith(
                   driver: driver,
-                  mode: c.androidAudioOutput.mode,
                 ),
               ),
             ),
             hint: s.androidAudioOutput.driverHint,
           ),
           _choices(
-            'OpenSL ES 性能模式',
+            '音频性能模式',
             s.androidAudioOutput.mode,
-            {for (final mode in OpenSlPerformanceMode.values) mode: mode.label},
+            {
+              for (final mode in AndroidAudioPerformanceMode.values)
+                mode: mode.label,
+            },
             (mode) => controller.update(
               (c) => c.copyWith(
-                androidAudioOutput: (
-                  driver: c.androidAudioOutput.driver,
-                  mode: mode,
-                ),
+                androidAudioOutput: c.androidAudioOutput.copyWith(mode: mode),
               ),
             ),
-            enabled: s.androidAudioOutput.driver.mayUseOpenSl,
             hint: s.androidAudioOutput.modeHint,
           ),
         ],

@@ -336,14 +336,21 @@ final class BiliApiClient {
     };
     final passport = passportPaths.contains(path);
     final coin = path == '/x/v2/view/coin/add';
-    if (!passport && !coin && !feedPaths.contains(path)) {
+    final heartbeat = path == '/x/report/heartbeat/mobile';
+    final history = path == '/x/v2/history/report';
+    if (!passport &&
+        !coin &&
+        !heartbeat &&
+        !history &&
+        !feedPaths.contains(path)) {
       throw ArgumentError('Unsupported App destination');
     }
     if (!RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(buvid)) {
       throw ArgumentError('Invalid App device identity');
     }
     final feedback = path.startsWith('/x/feed/dislike');
-    if ((feedback || coin) && (accessToken == null || accessToken.isEmpty)) {
+    if ((feedback || coin || heartbeat || history) &&
+        (accessToken == null || accessToken.isEmpty)) {
       throw ApiFailure(ApiFailureCategory.authentication, endpoint);
     }
     if (appAccountMid != null &&
@@ -374,9 +381,9 @@ final class BiliApiClient {
       'Accept': 'application/json',
       'User-Agent': AndroidPhoneProfile.userAgentFor(device),
       'buvid': buvid,
-      'app-key': 'android64',
+      'app-key': AndroidPhoneProfile.appKeyHeader,
       'env': 'prod',
-      if (coin) ...{
+      if (coin || history) ...{
         'referer': 'https://www.bilibili.com/',
         'x-bili-aurora-zone': 'sh001',
         if (appAccountMid != null) ...appAccountHeaders(appAccountMid),
@@ -388,12 +395,16 @@ final class BiliApiClient {
         ),
     };
     final uri = Uri.https(
-      passport ? 'passport.bilibili.com' : 'app.bilibili.com',
+      passport
+          ? 'passport.bilibili.com'
+          : heartbeat || history
+          ? 'api.bilibili.com'
+          : 'app.bilibili.com',
       path,
     );
     _riskControl.check(uri, endpoint, epoch, _clock());
     ApiHttpResponse response;
-    if (passport || coin) {
+    if (passport || coin || heartbeat || history) {
       final transport = _transport;
       if (transport is! ApiFormTransport) {
         throw ApiFailure(ApiFailureCategory.unavailable, endpoint);
@@ -453,7 +464,9 @@ final class BiliApiClient {
       }
     }
     final value = _decodeJson(response, endpoint);
-    return coin || value == null ? const {} : _map(value, endpoint);
+    return coin || heartbeat || history || value == null
+        ? const {}
+        : _map(value, endpoint);
   }
 
   /// Passport login responses retain explicit captcha and verification states.
@@ -500,14 +513,14 @@ final class BiliApiClient {
       'Accept': 'application/json',
       'User-Agent': device == null
           ? webUserAgent
-          : AppProfile.userAgentFor(device),
+          : AndroidPhoneProfile.userAgentFor(device),
       // This Web registration endpoint chooses Geetest 4 when given App buvid
       // headers. Like the reference flow, request its Web/fullpage registration
       // separately, then use that registration's token for the signed SMS form.
       if (!isCaptchaRegistration) ...{
         'buvid': buvid,
         'env': 'prod',
-        'app-key': 'android_hd',
+        'app-key': AndroidPhoneProfile.appKeyHeader,
         'x-bili-trace-id': '${_appRandomHex(16)}:${_appRandomHex(8)}:0:0',
         'x-bili-aurora-eid': '',
         'x-bili-aurora-zone': '',
@@ -527,7 +540,7 @@ final class BiliApiClient {
               uri,
               fields: isCaptchaRegistration
                   ? parameters
-                  : AppProfile.sign(parameters, _clock()),
+                  : AndroidPhoneProfile.sign(parameters, _clock()),
               headers: headers,
               timeout: budget,
               cancellation: active.cancellation,
@@ -2747,7 +2760,7 @@ final class BiliApiClient {
         for (final value in _list(
           episode['pages'] ?? arc?['pages'] ?? const [],
           endpoint,
-        ).take(100)) {
+        )) {
           final page = _map(value, endpoint);
           pages.add(
             ApiVideoPage(

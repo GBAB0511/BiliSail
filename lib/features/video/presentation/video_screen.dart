@@ -1,7 +1,4 @@
-import '../../../core/presentation/motion_preferences.dart';
-
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:bili_player/bili_player.dart';
 
@@ -16,7 +13,6 @@ import '../../../shared/ui/app_notice.dart';
 import '../../../shared/ui/app_dialog.dart';
 import '../../../core/network/api_requests.dart';
 
-import '../../../shared/ui/playback_disclosure.dart';
 import '../../../shared/ui/playback_page_commands.dart';
 import '../../../shared/ui/playback_layout_builder.dart';
 import '../../../shared/ui/playback_split_layout.dart';
@@ -40,8 +36,10 @@ import '../../feed/domain/home_repository.dart';
 import '../application/playback_queue_controller.dart';
 import '../domain/video_actions_repository.dart';
 import '../domain/video_card_interactions.dart';
-import 'video_author_header.dart';
 import 'video_collection_panel.dart';
+import 'video_casting_episodes.dart';
+import 'video_episode_list.dart';
+import 'video_introduction.dart';
 import '../application/video_controller.dart';
 import '../application/interactive_video_controller.dart';
 import '../domain/interactive_video_repository.dart';
@@ -51,15 +49,12 @@ import 'video_comments_panel.dart';
 import 'video_actions_bar.dart';
 import '../../../domain/content_link.dart';
 import '../../../shared/ui/content_link_scope.dart';
-import 'video_tags_panel.dart';
-import 'video_access_notice.dart';
 import 'watch_later_queue_panel.dart';
 import '../domain/watch_later_queue.dart';
 import '../domain/video_playback_sequence.dart';
 import '../application/watch_later_queue_registry.dart';
 import '../application/watch_later_queue_playback.dart';
 import '../../playback/application/playback_session.dart';
-import '../../../shared/ui/bili_icons.dart';
 import '../../../shared/ui/app_alert_dialog.dart';
 
 typedef VideoPlayerBuilder = Widget Function(
@@ -67,16 +62,6 @@ typedef VideoPlayerBuilder = Widget Function(
   VideoDetail detail,
   VideoPart part,
 );
-
-const _descriptionLineHeight = 1.6;
-const _descriptionTopGap = 4.0;
-
-double _minimumDescriptionSpace(BuildContext context) {
-  final fontSize = Theme.of(context).textTheme.bodyMedium?.fontSize ?? 14;
-  final lineHeight =
-      MediaQuery.textScalerOf(context).scale(fontSize) * _descriptionLineHeight;
-  return _descriptionTopGap + 2 * lineHeight;
-}
 
 final class VideoScreen extends ConsumerStatefulWidget {
   const VideoScreen({
@@ -113,7 +98,7 @@ final class VideoScreen extends ConsumerStatefulWidget {
   final void Function(VideoId, String?)? onOpenVideoPart;
   final ValueChanged<String>? onSearchTag;
   final WatchLaterQueue? queue;
-  final ValueChanged<VideoId>? onOpenQueueVideo;
+  final void Function(VideoId, String?)? onOpenQueueVideo;
   final ValueChanged<VideoPart>? onCloseQueue;
   final void Function(VideoId, String?)? onAdvanceVideo;
   @override
@@ -140,6 +125,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   WatchLaterQueueRegistry? _retainedRegistry;
   PlaybackSession? _queueSession;
   final WatchLaterQueuePlayback _queuePlayback = WatchLaterQueuePlayback();
+  final _castingEpisodes = VideoCastingEpisodes();
   ({
     VideoId id,
     int generation,
@@ -335,6 +321,73 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
       _lastCid = selected.cid;
       _pendingAdvance = null;
     }
+    Widget queuePanel(
+      WatchLaterQueue queue, {
+      Widget? details,
+      VoidCallback? close,
+    }) => WatchLaterQueuePanel(
+      queue: queue,
+      current: widget.id,
+      currentParts: transitioning ? const [] : video.parts,
+      currentCid: selected.cid,
+      titlesOnly: close != null,
+      onSelectPart: (id, part) {
+        close?.call();
+        _openQueueVideo(id, part);
+      },
+      expanded: _queueExpanded,
+      reversed: _queueReversed,
+      onToggleOrder: _toggleQueueOrder,
+      onToggle: () => setState(() => _queueExpanded = !_queueExpanded),
+      onSelect: (id) {
+        close?.call();
+        _openQueueVideo(id);
+      },
+      onClose: widget.onCloseQueue == null ? null : () => _closeQueue(selected),
+      onOpenUser: widget.onOpenUser,
+      onRemove: queue.isWatchLater ? _removeQueueItem : null,
+      pendingRemovals: removals?.pending ?? const {},
+      onLoadMore:
+          queue.hasPageInDirection(_queueDirection) ||
+              queueState?.restartPending == true
+          ? _loadMoreQueue
+          : null,
+      onLoadPrevious: queue.hasPageInDirection(-_queueDirection)
+          ? () => _loadMoreQueue(previous: true)
+          : null,
+      loadingMore:
+          queueState?.loading == true &&
+          queueState?.direction == _queueDirection,
+      loadingPrevious:
+          queueState?.loading == true &&
+          queueState?.direction == -_queueDirection,
+      loadMoreMessage: queueState?.messageFor(_queueDirection),
+      loadPreviousMessage: queueState?.messageFor(-_queueDirection),
+      collapsedChild: details,
+    );
+    final hasEpisodes = queue != null
+        ? queue.items.isNotEmpty
+        : VideoCollectionPicker.available(video);
+    final queueId = widget.queue?.id;
+    final queueOrderRevision = _queueOrderRevision;
+    final reversedPlaybackCollectionId = _reversedCollectionId;
+    final castingEpisodes = transitioning
+        ? null
+        : _castingEpisodes.bind(
+            ref: ref,
+            seed: video,
+            queue: widget.queue,
+            reverseQueue: _queueReversed,
+            reversedPlaybackCollectionId: reversedPlaybackCollectionId,
+            reversedDisplayCollectionId: _reversedDisplayCollectionId,
+            isOwnerCurrent: () =>
+                mounted &&
+                widget.id == video.summary.id &&
+                widget.queue?.id == queueId &&
+                _queueOrderRevision == queueOrderRevision &&
+                _reversedCollectionId == reversedPlaybackCollectionId &&
+                (queueId == null || _validQueue?.id == queueId),
+          );
     final page = Stack(
       children: [
         WidthLayoutBuilder(
@@ -345,6 +398,12 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
             bool showInfo() => _infoVisibilityOverride.value ?? defaultShowInfo;
             void toggleInfo() => _infoVisibilityOverride.value = !showInfo();
             return PlaybackPageCommands(
+              castingEpisodes: castingEpisodes,
+              episodePicker: transitioning || !hasEpisodes
+                  ? null
+                  : (close) => queue == null
+                        ? _collectionPicker(video, selected, close)
+                        : queuePanel(queue, close: close),
               previousPart: () => _changePart(video, selected, -1),
               nextPart: () => _changePart(video, selected, 1),
               hasNext:
@@ -583,47 +642,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                       clipBehavior: Clip.antiAlias,
                       child: queue == null
                           ? infoTabs
-                          : WatchLaterQueuePanel(
-                              queue: queue,
-                              current: widget.id,
-                              expanded: _queueExpanded,
-                              reversed: _queueReversed,
-                              onToggleOrder: _toggleQueueOrder,
-                              onToggle: () => setState(
-                                () => _queueExpanded = !_queueExpanded,
-                              ),
-                              onSelect: _openQueueVideo,
-                              onClose: widget.onCloseQueue == null
-                                  ? null
-                                  : () => _closeQueue(selected),
-                              onOpenUser: widget.onOpenUser,
-                              onRemove: queue.isWatchLater
-                                  ? _removeQueueItem
-                                  : null,
-                              pendingRemovals: removals?.pending ?? const {},
-                              onLoadMore:
-                                  queue.hasPageInDirection(_queueDirection) ||
-                                      queueState?.restartPending == true
-                                  ? _loadMoreQueue
-                                  : null,
-                              onLoadPrevious:
-                                  queue.hasPageInDirection(-_queueDirection)
-                                  ? () => _loadMoreQueue(previous: true)
-                                  : null,
-                              loadingMore:
-                                  queueState?.loading == true &&
-                                  queueState?.direction == _queueDirection,
-                              loadingPrevious:
-                                  queueState?.loading == true &&
-                                  queueState?.direction == -_queueDirection,
-                              loadMoreMessage: queueState?.messageFor(
-                                _queueDirection,
-                              ),
-                              loadPreviousMessage: queueState?.messageFor(
-                                -_queueDirection,
-                              ),
-                              collapsedChild: infoTabs,
-                            ),
+                          : queuePanel(queue, details: infoTabs),
                     );
                     return PlaybackLayoutBuilder(
                       builder: (context, constraints, listening) =>
@@ -639,7 +658,9 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
                                       splitPage: PlaybackSplitPage.video,
                                       minimumInfoHeight: 480,
                                       minimumDescriptionSpace:
-                                          _minimumDescriptionSpace(context),
+                                          VideoIntroduction.minimumDescriptionSpace(
+                                            context,
+                                          ),
                                       summaryIdentity: (
                                         video,
                                         selected,
@@ -718,7 +739,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     final expanded = !measuring && _descriptionExpanded(context, below: below);
     if (expanded && _tagSubscription == null) {
       // The visible panel starts the read. Retain it across layout changes.
-      final id = widget.id;
+      final id = video.summary.id;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.id == id) {
           _tagSubscription ??= ref.listenManual(
@@ -728,150 +749,17 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         }
       });
     }
-    final compactAuthor = below && video.staff.isEmpty;
-    final author = VideoAuthorHeader(
+    return VideoIntroduction(
       video: video,
-      compact: compactAuthor,
+      actions: actions,
+      below: below,
       sidebar: sidebar,
+      measuring: measuring,
+      expanded: expanded,
+      onToggle: () => setState(() => _descriptionExpandedOverride = !expanded),
       onLogin: widget.onLogin,
       onOpenUser: widget.onOpenUser,
-    );
-    final actionBar = below && actions != null
-        ? Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: measuring
-                ? SizedBox(height: VideoActionsBar.heightFor(context))
-                : actions,
-          )
-        : actions;
-    return Padding(
-      padding: below
-          ? const EdgeInsets.fromLTRB(20, 16, 20, 16)
-          : const EdgeInsets.fromLTRB(12, 16, 12, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!below) ...[author, const SizedBox(height: 18)],
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: SelectionArea(
-                  child: Text(
-                    video.summary.title,
-                    maxLines: below && !expanded ? 2 : null,
-                    overflow: below && !expanded ? TextOverflow.ellipsis : null,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(height: 22 / 16),
-                  ),
-                ),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: Theme.of(context)
-                      .colorScheme
-                      .onSurfaceVariant,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: const Size(0, 30),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () =>
-                    setState(() => _descriptionExpandedOverride = !expanded),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(expanded ? '收起' : '展开'),
-                    AnimatedRotation(
-                      turns: expanded ? .5 : 0,
-                      duration: shouldReduceMotion(context)
-                          ? Duration.zero
-                          : playbackDisclosureDuration,
-                      curve: playbackDisclosureCurve,
-                      child: const Icon(Icons.expand_more, size: 16),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            children: [
-              if (video.isInteractive)
-                _Meta(
-                  icon: Icons.alt_route_rounded,
-                  label: '互动视频',
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              _Meta(
-                icon: BiliIcons.playCount,
-                label: compactCount(video.summary.playCount),
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              _Meta(
-                icon: BiliIcons.comment,
-                label: compactCount(video.summary.danmakuCount),
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              if (video.summary.publishedAt case final DateTime date)
-                _Meta(
-                  icon: Icons.schedule_outlined,
-                  label: _publicationTime(date),
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          if (below) ...[
-            const SizedBox(height: 8),
-            if (compactAuthor)
-              _VideoAuthorRow(author: author, actions: actionBar)
-            else
-              author,
-            const SizedBox(height: 8),
-          ],
-          if (video.summary.access.kind != VideoAccessKind.normal) ...[
-            VideoAccessNotice(video: video.summary),
-            const SizedBox(height: 4),
-          ],
-          if (!compactAuthor && actionBar != null) ...[
-            if (below) const Divider(height: 12),
-            actionBar,
-          ],
-          if (!measuring)
-            PlaybackDisclosure(
-              key: ValueKey(('description', widget.id)),
-              expanded: expanded,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: _descriptionTopGap),
-                  SelectionArea(
-                    child: Text(
-                      video.summary.id.value,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  SelectionArea(
-                    child: Text(
-                      video.description.isEmpty
-                          ? 'UP 主还没有填写简介'
-                          : video.description,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(height: _descriptionLineHeight),
-                    ),
-                  ),
-                  VideoTagsPanel(id: widget.id, onSearch: widget.onSearchTag),
-                ],
-              ),
-            ),
-        ],
-      ),
+      onSearchTag: widget.onSearchTag,
     );
   }
 
@@ -972,6 +860,47 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   void _retryChoices(InteractiveVideoNode node, VideoPart part) {
     if (_interactiveSession(node, part) == null) return;
     ref.invalidate(interactiveVideoGraphProvider(node.graph));
+  }
+
+  Widget _collectionPicker(
+    VideoDetail video,
+    VideoPart selected,
+    VoidCallback close,
+  ) {
+    final current = video.summary.id;
+    void select(VideoId id, VideoPart? part) {
+      close();
+      if (!mounted || widget.id != current) return;
+      if (id == current) {
+        if (part != null && part.cid != selected.cid) _selectPart(part);
+        return;
+      }
+      final session = ref.exists(playbackSessionProvider)
+          ? ref.read(playbackSessionProvider)
+          : null;
+      if (session != null &&
+          session.prepareNextVideo(
+            current,
+            selected.cid,
+            nextId: id,
+            nextCid: part?.cid,
+            useAutoPlay: true,
+          )) {
+        _pendingAdvance = (
+          id: id,
+          scope: session.accountScope(),
+          epoch: session.sessionEpoch(),
+        );
+      }
+      (widget.onAdvanceVideo ?? widget.onOpenVideoPart)?.call(id, part?.cid);
+    }
+
+    return VideoCollectionPicker(
+      video: video,
+      selected: selected,
+      reversed: _reversedDisplayCollectionId == video.collection?.id,
+      onSelect: select,
+    );
   }
 
   void _selectPart(VideoPart part) {
@@ -1221,7 +1150,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         );
       }
       if (widget.queue != null) {
-        widget.onOpenQueueVideo?.call(next.id);
+        widget.onOpenQueueVideo?.call(next.id, next.cid);
       } else {
         widget.onAdvanceVideo?.call(next.id, next.cid);
       }
@@ -1266,15 +1195,17 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     }
   }
 
-  void _openQueueVideo(VideoId id) {
+  void _openQueueVideo(VideoId id, [VideoPart? part]) {
     final queue = _effectiveQueue;
     final session = _queueSession;
-    if (id == widget.id ||
-        queue == null ||
-        session == null ||
-        !_queuePlayback.select(queue, session, id)) {
+    if (queue == null || session == null || queue.indexOf(id) < 0) {
       return;
     }
+    if (id == widget.id) {
+      if (part != null && part.cid != _lastCid) _selectPart(part);
+      return;
+    }
+    if (!_queuePlayback.select(queue, session, id, cid: part?.cid)) return;
     _pendingAdvance = (
       id: id,
       scope: session.accountScope(),
@@ -1285,7 +1216,7 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
         ..cancelRestart()
         ..rememberCurrent(id);
     }
-    widget.onOpenQueueVideo?.call(id);
+    widget.onOpenQueueVideo?.call(id, part?.cid);
   }
 
   bool _canPageQueue(int direction) {
@@ -1443,56 +1374,6 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
   );
 }
 
-final class _VideoAuthorRow extends StatelessWidget {
-  const _VideoAuthorRow({required this.author, required this.actions});
-
-  final Widget author;
-  final Widget? actions;
-
-  @override
-  Widget build(BuildContext context) {
-    const maxAuthorWidth = 320.0;
-    final cappedAuthor = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: maxAuthorWidth),
-      child: author,
-    );
-    final bar = actions;
-    if (bar == null) {
-      return Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: cappedAuthor,
-      );
-    }
-    return WidthLayoutBuilder(
-      builder: (context, width) {
-        const gap = 12.0;
-        // Four counts and two short labels, each with a 48px touch target.
-        final captionSize = MediaQuery.textScalerOf(context).scale(12);
-        final actionsWidth =
-            4 * math.max(48.0, 3 * captionSize + 12) +
-            2 * math.max(48.0, 2 * captionSize + 12);
-        final authorWidth = math.min(
-          maxAuthorWidth,
-          width - actionsWidth - gap,
-        );
-        if (authorWidth < VideoAuthorHeader.compactInlineWidth) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [cappedAuthor, const SizedBox(height: 8), bar],
-          );
-        }
-        return Row(
-          children: [
-            SizedBox(width: authorWidth, child: author),
-            const SizedBox(width: gap),
-            Expanded(child: bar),
-          ],
-        );
-      },
-    );
-  }
-}
-
 final class _RelatedVideosSliver extends ConsumerStatefulWidget {
   const _RelatedVideosSliver({
     required this.id,
@@ -1581,32 +1462,5 @@ final class _RelatedVideosSliverState
       );
 }
 
-final class _Meta extends StatelessWidget {
-  const _Meta({required this.icon, required this.label, this.color});
-  final IconData icon;
-  final String label;
-  final Color? color;
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(
-        icon,
-        size: 16,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-      const SizedBox(width: 5),
-      Flexible(
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
-        ),
-      ),
-    ],
-  );
-}
-
 String _failure(Object error, String fallback) =>
     error is AppFailure ? error.message : fallback;
-String _publicationTime(DateTime date) =>
-    date.toLocal().toString().split('.').first;

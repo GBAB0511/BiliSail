@@ -7,7 +7,6 @@ import '../../../domain/page_result.dart';
 import '../../../domain/request_cancellation.dart';
 import '../../../domain/video.dart';
 import '../../../domain/recommendation_settings.dart';
-import '../../../domain/responsive_layout_settings.dart';
 import '../../../shared/application/recommendation_filter_provider.dart';
 import '../../video/domain/video_actions_repository.dart';
 import '../domain/feed_repository.dart';
@@ -74,7 +73,7 @@ final class FeedState {
   final int? previousStartIndex;
   final Object? pageError;
   final Set<VideoId> rejecting;
-  final Set<VideoId> rejected;
+  final Map<VideoId, RecommendationFeedback> rejected;
 
   FeedState copyWith({
     AsyncValue<List<VideoSummary>>? items,
@@ -93,7 +92,7 @@ final class FeedState {
     Object? pageError,
     bool clearPageError = false,
     Set<VideoId>? rejecting,
-    Set<VideoId>? rejected,
+    Map<VideoId, RecommendationFeedback>? rejected,
   }) => FeedState(
     items: items ?? this.items,
     categoryId: clearCategory ? null : categoryId ?? this.categoryId,
@@ -132,12 +131,7 @@ final class FeedController extends Notifier<FeedState> {
   final _rejectWrites = <VideoId, RequestCancellation>{};
   // Undo uses the exact context that was accepted, even after a refresh.
   final _rejected = <VideoId, RecommendationFeedback>{};
-  late ({
-    RecommendationSource source,
-    int identity,
-    CardCoverRatio? appCoverRatio,
-  })
-  _recommendationKey;
+  late RecommendationQueryKey _recommendationKey;
   String _appRecommendationCursor = '0';
   AppRecommendationRequest? _failedAppRefresh;
 
@@ -161,7 +155,9 @@ final class FeedController extends Notifier<FeedState> {
         saved.$1.rejecting.length == _rejectWrites.length &&
             saved.$1.rejecting.containsAll(_rejectWrites.keys) &&
             saved.$1.rejected.length == _rejected.length &&
-            saved.$1.rejected.containsAll(_rejected.keys)) {
+            _rejected.entries.every(
+              (entry) => identical(saved.$1.rejected[entry.key], entry.value),
+            )) {
       return saved.$1;
     }
     final updated = _withFeedback(saved.$1);
@@ -218,7 +214,7 @@ final class FeedController extends Notifier<FeedState> {
         ? Set.unmodifiable(_rejectWrites.keys)
         : const {},
     rejected: value.channel == HomeChannel.recommended
-        ? Set.unmodifiable(_rejected.keys)
+        ? Map.unmodifiable(_rejected)
         : const {},
   );
 
@@ -227,22 +223,20 @@ final class FeedController extends Notifier<FeedState> {
     _recommendationKey = ref.read(recommendationQueryKeyProvider);
     ref.listen(recommendationQueryKeyProvider, (_, next) {
       if (_recommendationKey == next) return;
-      final sourceChanged = _recommendationKey.source != next.source;
       final identityChanged =
-          !sourceChanged && _recommendationKey.identity != next.identity;
+          _recommendationKey.source == next.source &&
+          _recommendationKey.identity != next.identity;
       _recommendationKey = next;
       _appRecommendationCursor = '0';
       _failedAppRefresh = null;
       _savedChannels.remove(HomeChannel.recommended);
       _unloadedChannels.remove(HomeChannel.recommended);
       _itemIndices.remove(HomeChannel.recommended);
-      if (sourceChanged || identityChanged) {
-        for (final token in _rejectWrites.values) {
-          token.cancel();
-        }
-        _rejectWrites.clear();
-        _rejected.clear();
+      for (final token in _rejectWrites.values) {
+        token.cancel();
       }
+      _rejectWrites.clear();
+      _rejected.clear();
       if (state.channel == HomeChannel.recommended) {
         _generation++;
         _cancellation?.cancel();
@@ -344,6 +338,7 @@ final class FeedController extends Notifier<FeedState> {
 
   Future<bool> rejectRecommendation(
     VideoSummary video, {
+    RecommendationFeedbackTarget target = RecommendationFeedbackTarget.content,
     RecommendationFeedbackReason? reason,
   }) async {
     if (!ref.mounted ||
@@ -363,6 +358,13 @@ final class FeedController extends Notifier<FeedState> {
     }
     if (feedback.source != ref.read(recommendationQueryKeyProvider).source) {
       return false;
+    }
+    if (target == RecommendationFeedbackTarget.uploader) {
+      final selected = feedback.selectUploader();
+      if (selected == null) {
+        throw const AppFailure(AppFailureKind.protocol, '此推荐暂不支持按 UP 主反馈');
+      }
+      return _submitFeedback(video.id, selected, undo: false);
     }
     if (feedback.source == RecommendationSource.app && reason == null) {
       throw const AppFailure(AppFailureKind.protocol, '请选择此视频的反馈原因');
@@ -541,8 +543,7 @@ final class FeedController extends Notifier<FeedState> {
         ? failedAppRefresh
         : AppRecommendationRequest(
             cursor: _appRecommendationCursor,
-            coverRatio:
-                _recommendationKey.appCoverRatio ?? CardCoverRatio.widescreen,
+            column: _recommendationKey.appColumn,
             reason:
                 appReason ??
                 (_page == 0
@@ -746,9 +747,7 @@ final class FeedController extends Notifier<FeedState> {
                 AppRecommendationRequest(
                   cursor: _appRecommendationCursor,
                   reason: AppRecommendationLoadReason.loadMore,
-                  coverRatio:
-                      _recommendationKey.appCoverRatio ??
-                      CardCoverRatio.widescreen,
+                  column: _recommendationKey.appColumn,
                 ),
             cancellation: cancellation,
           );

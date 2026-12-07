@@ -226,6 +226,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   );
   Future<void> setFullscreenSwipeControls(bool value) =>
       update((current) => current.copyWith(fullscreenSwipeControls: value));
+  Future<void> setSwipeVolumeTarget(SwipeVolumeTarget value) =>
+      update((current) => current.copyWith(swipeVolumeTarget: value));
   Future<void> setDanmakuShowVip(bool value) =>
       update((current) => current.copyWith(danmakuShowVip: value));
   Future<void> setDanmakuOpacity(double value) =>
@@ -256,6 +258,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(playbackMode: value));
   Future<void> setResumePlayback(bool value) =>
       update((current) => current.copyWith(resumePlayback: value));
+
+  Future<void> setPlaybackProgressReporting(PlaybackProgressReporting value) =>
+      update((current) => current.copyWith(playbackProgressReporting: value));
   Future<void> setPreferredQuality(int value) =>
       update((current) => current.copyWith(preferredQuality: value));
   Future<void> setPreferredLiveQuality(int value) =>
@@ -332,6 +337,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(subtitleBottomPadding: value));
   Future<void> setSponsorBlockMode(SponsorBlockMode value) =>
       update((current) => current.copyWith(sponsorBlockMode: value));
+  Future<void> setSponsorBlockServerUrl(String value) =>
+      update((current) => current.copyWith(sponsorBlockServerUrl: value));
   Future<void> setAutoSkipPgcIntroOutro(bool value) =>
       update((current) => current.copyWith(autoSkipPgcIntroOutro: value));
   Future<void> setSponsorBlockBottomPadding(double value) =>

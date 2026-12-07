@@ -9,11 +9,29 @@ import '../application/playback_session.dart';
 import '../domain/casting.dart';
 import '../../../shared/ui/app_alert_dialog.dart';
 
-Future<void> showCastingDialog(BuildContext context, PlaybackSession session) =>
-    showAppDialog<void>(
-      context: context,
-      builder: (_) => _CastingHost(session: session),
-    );
+Future<void> showCastingDialog(
+  BuildContext context,
+  CastingController controller,
+) => showAppDialog<void>(
+  context: context,
+  builder: (context) => CastingDialog(
+    controller: controller,
+    onConnected: () {
+      if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
+    },
+  ),
+);
+
+// Session-based entry kept for callers that do not own a CastingController.
+Future<void> showCastingDialogForSession(
+  BuildContext context,
+  PlaybackSession session,
+) => showAppDialog<void>(
+  context: context,
+  builder: (_) => _CastingHost(session: session),
+);
 
 class _CastingHost extends ConsumerStatefulWidget {
   const _CastingHost({required this.session});
@@ -71,8 +89,16 @@ class _CastingHostState extends ConsumerState<_CastingHost> {
 }
 
 class CastingDialog extends StatelessWidget {
-  const CastingDialog({super.key, required this.controller});
+  const CastingDialog({super.key, required this.controller, this.onConnected});
   final CastingController controller;
+  final VoidCallback? onConnected;
+
+  Future<void> _connect(CastDevice device) async {
+    await controller.connect(device);
+    if (!controller.invalidated && controller.selected?.id == device.id) {
+      onConnected?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -128,99 +154,6 @@ class CastingDialog extends StatelessWidget {
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                       const SizedBox(height: 16),
-                      if (devices.any(
-                            (device) => device.bilibiliService != null,
-                          ) ||
-                          selected?.bilibiliService != null) ...[
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('电视弹幕（实验）'),
-                          subtitle: const Text('由电视获取视频、弹幕并接管连播，切换后需重新投屏。'),
-                          value: controller.televisionDanmaku,
-                          onChanged: controller.busy || controller.invalidated
-                              ? null
-                              : controller.setTelevisionDanmaku,
-                        ),
-                        if (controller.needsReconnect && selected != null)
-                          OutlinedButton.icon(
-                            onPressed: controller.busy || controller.invalidated
-                                ? null
-                                : () => unawaited(controller.connect(selected)),
-                            icon: const Icon(Icons.cast_rounded),
-                            label: const Text('按当前设置重新投屏'),
-                          ),
-                        const SizedBox(height: 8),
-                      ],
-                      if (selected != null) ...[
-                        Card(
-                          margin: EdgeInsets.zero,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  selected.name,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  controller.transport ==
-                                          CastingTransport.paused
-                                      ? '投屏已暂停'
-                                      : '正在投屏',
-                                  style: TextStyle(color: colors.primary),
-                                ),
-                                const SizedBox(height: 12),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    FilledButton.tonalIcon(
-                                      onPressed:
-                                          controller.busy ||
-                                              controller.invalidated
-                                          ? null
-                                          : () => controller.control(
-                                              controller.transport ==
-                                                      CastingTransport.playing
-                                                  ? CastCommand.pause
-                                                  : CastCommand.play,
-                                            ),
-                                      icon: Icon(
-                                        controller.transport ==
-                                                CastingTransport.playing
-                                            ? Icons.pause_rounded
-                                            : Icons.play_arrow_rounded,
-                                      ),
-                                      label: Text(
-                                        controller.transport ==
-                                                CastingTransport.playing
-                                            ? '暂停'
-                                            : '继续',
-                                      ),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed:
-                                          controller.busy ||
-                                              controller.invalidated
-                                          ? null
-                                          : () => controller.control(
-                                              CastCommand.stop,
-                                            ),
-                                      icon: const Icon(Icons.stop_rounded),
-                                      label: const Text('停止投屏'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
                       Text(
                         controller.searching ? '正在搜索设备…' : '可用设备',
                         style: Theme.of(context).textTheme.titleSmall,
@@ -257,7 +190,7 @@ class CastingDialog extends StatelessWidget {
                                 : const Icon(Icons.chevron_right_rounded),
                             enabled:
                                 !controller.busy && !controller.invalidated,
-                            onTap: () => unawaited(controller.connect(device)),
+                            onTap: () => unawaited(_connect(device)),
                           ),
                         ),
                       if (controller.message case final message?)
@@ -270,7 +203,7 @@ class CastingDialog extends StatelessWidget {
                         ),
                       const SizedBox(height: 8),
                       Text(
-                        '默认使用兼容播放。连接成功后本机暂停；关闭面板后电视继续播放，可使用电视遥控器控制。',
+                        '连接成功后，本机暂停，可在播放器内控制电视。',
                         style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: colors.onSurfaceVariant),
                       ),

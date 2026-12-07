@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 70;
+  static const _snapshotVersion = 74;
   static const _firstDouyinSnapshotVersion = 62;
   // 后台播放默认值在这一版从开启改为关闭，旧快照按下一条迁移规则改写。
   static const _backgroundPlaybackOffSnapshotVersion = 70;
@@ -235,6 +235,13 @@ class SqliteSettingsRepository implements SettingsRepository {
                 PlaybackMode.pause
           : null,
       resumePlayback: boolean('resumePlayback', true),
+      playbackProgressReporting:
+          PlaybackProgressReporting.values
+              .where(
+                (item) => item.name == decoded['playbackProgressReporting'],
+              )
+              .firstOrNull ??
+          PlaybackProgressReporting.automatic,
       showCollapsedProgress: boolean('showCollapsedProgress', true),
       highEnergyProgressEnabled: boolean(
         'highEnergyProgressEnabled',
@@ -286,18 +293,7 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['playbackBackend'])
               .firstOrNull ??
           PlaybackBackendPreference.mediaKit,
-      androidAudioOutput: (
-        driver:
-            AndroidAudioDriver.values
-                .where((v) => v.name == decoded['androidAudioDriver'])
-                .firstOrNull ??
-            defaultAndroidAudioOutput.driver,
-        mode:
-            OpenSlPerformanceMode.values
-                .where((v) => v.name == decoded['openSlPerformanceMode'])
-                .firstOrNull ??
-            defaultAndroidAudioOutput.mode,
-      ),
+      androidAudioOutput: _androidAudioOutput(decoded),
       androidVideoOutput:
           AndroidVideoOutputPreference.values
               .where((item) => item.name == decoded['androidVideoOutput'])
@@ -321,6 +317,9 @@ class SqliteSettingsRepository implements SettingsRepository {
       playbackRates: PlaybackRates.fromJson(decoded['playbackRates']),
       rememberPlaybackRate: boolean('rememberPlaybackRate', true),
       fullscreenSwipeControls: boolean('fullscreenSwipeControls', true),
+      swipeVolumeTarget:
+          SwipeVolumeTarget.values.asNameMap()[decoded['swipeVolumeTarget']] ??
+          SwipeVolumeTarget.system,
       playerFullscreenGestureReverse: boolean(
         'playerFullscreenGestureReverse',
         false,
@@ -386,6 +385,9 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['sponsorBlockMode'])
               .firstOrNull ??
           const AppSettings.defaults().sponsorBlockMode,
+      sponsorBlockServerUrl: decoded['sponsorBlockServerUrl'] is String
+          ? decoded['sponsorBlockServerUrl'] as String
+          : defaults.sponsorBlockServerUrl,
       autoSkipPgcIntroOutro: boolean(
         'autoSkipPgcIntroOutro',
         defaults.autoSkipPgcIntroOutro,
@@ -438,6 +440,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         },
         'defaultDynamicTab': value.defaultDynamicTab.name,
         'fullscreenSwipeControls': value.fullscreenSwipeControls,
+        'swipeVolumeTarget': value.swipeVolumeTarget.name,
         'playerFullscreenGestureReverse': value.playerFullscreenGestureReverse,
         'playerFullscreenGesture': value.playerFullscreenGesture,
         'playerShrinkVideo': value.playerShrinkVideo,
@@ -480,6 +483,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'continuousRelatedPlayback': value.continuousRelatedPlayback,
         'playbackMode': value.playbackMode.name,
         'resumePlayback': value.resumePlayback,
+        'playbackProgressReporting': value.playbackProgressReporting.name,
         'showCollapsedProgress': value.showCollapsedProgress,
         'highEnergyProgressEnabled': value.highEnergyProgressEnabled,
         'playerControlsMode': value.playerControlsMode.name,
@@ -493,7 +497,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'mediaCdn': value.mediaCdn.name,
         'videoDecoding': value.videoDecoding.name,
         'androidAudioDriver': value.androidAudioOutput.driver.name,
-        'openSlPerformanceMode': value.androidAudioOutput.mode.name,
+        'androidAudioPerformanceMode': value.androidAudioOutput.mode.name,
         'androidVideoOutput': value.androidVideoOutput.name,
         'videoForwardCacheMiB': value.playbackCache.videoForwardMiB,
         'videoBackwardCacheMiB': value.playbackCache.videoBackwardMiB,
@@ -529,11 +533,44 @@ class SqliteSettingsRepository implements SettingsRepository {
         'subtitleBackgroundOpacity': value.subtitleBackgroundOpacity,
         'subtitleBottomPadding': value.subtitleBottomPadding,
         'sponsorBlockMode': value.sponsorBlockMode.name,
+        'sponsorBlockServerUrl': value.sponsorBlockServerUrl,
         'autoSkipPgcIntroOutro': value.autoSkipPgcIntroOutro,
         'sponsorBlockBottomPadding': value.sponsorBlockBottomPadding,
         'sponsorBlockCategories': value.sponsorBlockCategories,
       }),
     );
+  }
+
+  AndroidAudioOutput _androidAudioOutput(Map<String, Object?> snapshot) {
+    final driver =
+        AndroidAudioDriver.values.asNameMap()[snapshot['androidAudioDriver']] ??
+        defaultAndroidAudioOutput.driver;
+    final modes = AndroidAudioPerformanceMode.values.asNameMap();
+    if (snapshot.containsKey('androidAudioPerformanceMode')) {
+      return (
+        driver: driver,
+        mode:
+            modes[snapshot['androidAudioPerformanceMode']] ??
+            defaultAndroidAudioOutput.mode,
+      );
+    }
+
+    // Older snapshots stored one mode per driver. Auto follows mpv's fallback order.
+    final aaudio = modes[snapshot['aaudioPerformanceMode']];
+    final audioTrack = modes[snapshot['audioTrackPerformanceMode']];
+    final openSl = switch (snapshot['openSlPerformanceMode']) {
+      'latency' || 'latencyEffects' => AndroidAudioPerformanceMode.lowLatency,
+      'none' => AndroidAudioPerformanceMode.none,
+      'powerSaving' => AndroidAudioPerformanceMode.powerSaving,
+      _ => null,
+    };
+    final legacyMode = switch (driver) {
+      AndroidAudioDriver.auto => aaudio ?? openSl ?? audioTrack,
+      AndroidAudioDriver.aaudio => aaudio,
+      AndroidAudioDriver.opensles => openSl,
+      AndroidAudioDriver.audiotrack => audioTrack,
+    };
+    return (driver: driver, mode: legacyMode ?? defaultAndroidAudioOutput.mode);
   }
 
   ResponsiveLayoutSettings _responsiveLayout(Object? value) {

@@ -531,6 +531,9 @@ final class _WorkspacePage extends ConsumerWidget {
     ),
   );
 
+  void _searchVideoTag(BuildContext context, String tag) =>
+      context.go(Uri(path: '/search', queryParameters: {'q': tag}).toString());
+
   Widget _featuredPage(BuildContext context, Uri location) => Consumer(
     builder: (context, ref, _) {
       final repo = ref.watch(feedRepositoryProvider);
@@ -590,6 +593,7 @@ final class _WorkspacePage extends ConsumerWidget {
       }
 
       return FeaturedVideoScreen(
+        onSearchTag: (tag) => _searchVideoTag(context, tag),
         onReturnToVideo: returnsToVideo ? restoreVideo : null,
         key: ValueKey((source, identityRevision, settings.filterKey, seed)),
         createController: () => FeaturedFeedController(
@@ -1143,12 +1147,7 @@ final class _WorkspacePage extends ConsumerWidget {
                               ),
                           actionsBuilder: actionsBuilder,
                           menuBuilder: menuBuilder,
-                          onSearchTag: (tag) => context.go(
-                            Uri(
-                              path: '/search',
-                              queryParameters: {'q': tag},
-                            ).toString(),
-                          ),
+                          onSearchTag: (tag) => _searchVideoTag(context, tag),
                           onOpenUser: (user) =>
                               context.openWorkspaceLink('/user/${user.value}'),
                           onLogin: observeAccount
@@ -1222,10 +1221,13 @@ final class _WorkspacePage extends ConsumerWidget {
                           },
                           onOpenQueueVideo: queue == null
                               ? null
-                              : (video) {
+                              : (video, cid) {
                                   final target = Uri(
                                     path: '/video/${video.value}',
-                                    queryParameters: {'queue': queue.id},
+                                    queryParameters: {
+                                      'queue': queue.id,
+                                      'cid': ?cid,
+                                    },
                                   );
                                   final navigation =
                                       WorkspacePageNavigation.maybeOf(context);

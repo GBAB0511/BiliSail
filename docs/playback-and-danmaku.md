@@ -10,7 +10,7 @@
 
 当前组合根直接为各播放标签和预览创建 MediaKitEngine。源选择、分轨配置、首帧与渲染生命周期见 [Predidit 播放链路](validation/predidit-playback-2026-11-23.md)。
 
-Windows 和 Android 按当前显示设备选择 HDR 视频面，由播放器处理杜比视界 RPU，详见 [Windows 与 Android 原生 HDR 输出](validation/windows-android-native-hdr.md)。macOS 和 iOS 使用原生 Metal 图层，显示面协商和 JOC 压缩音频输出见 [Apple EDR 与 JOC](validation/apple-edr-joc.md)。
+Windows 和 Android 按当前显示设备选择 HDR 视频面。Android 在支持的手机上优先使用系统杜比视界硬解，包括搭配 AAC 的视频。media_kit 路径由播放器处理杜比视界 RPU。设备条件和实测见 [Windows 与 Android 原生 HDR 输出](validation/windows-android-native-hdr.md)。macOS 和 iOS 使用原生 Metal 图层，显示面协商和 JOC 压缩音频输出见 [Apple EDR 与 JOC](validation/apple-edr-joc.md)。
 
 2026-11-22 对齐 PiliPlus 的直播启播流程。房间资料和播放地址并行获取。HLS／HTTP-FLV 获得原生加载确认后按当前播放意图开始，随后确认音视频与首帧。默认画质、同画质切流和首帧前暂停规则见[直播选择器与启播](validation/live-stream-audio-preferences-2026-10-30.md#直播启播与默认行为2026-11-22)。
 
@@ -132,7 +132,7 @@ Windows 和 Android 按当前显示设备选择 HDR 视频面，由播放器处�
 
 2026-10-28 手机普通页面保持竖屏窄屏布局；横向视频播放时由物理旋转进入／退出全屏，竖屏点全屏按钮仍可请求横屏。宽屏播放页旋转只调整整体布局，保留当前全屏选择；折叠／展开和分屏边界不冒充旋转手势。保留媒体源、进度、信息标签和滚动位置，Android 16 通过原生窗口接口隐藏系统栏。当前尺寸与所有权规则见[主窗口、播放器旋转与折叠边界](validation/adaptive-window-rotation.md)，最初接入与构建记录见[手机旋转全屏](validation/responsive-player.md#手机旋转全屏2026-10-28)。
 
-2026-10-26 播放画面加入触摸纵向滑动，并按用户后续要求扩展到非全屏：普通／全屏均可左侧调亮度、右侧调播放器音量，默认开启，可在播放设置关闭。Android 使用可恢复的窗口亮度覆盖，其他平台只调暗播放画面；共用音量会话和手势取消边界，见[播放器滑动亮度与音量](validation/fullscreen-swipe-controls.md)。
+普通／全屏播放画面均可左侧滑动调亮度、右侧滑动调音量，默认开启，可在播放设置关闭。Android 使用可恢复的窗口亮度覆盖，其他平台只调暗播放画面。Android 和 iOS 默认通过右侧滑动调节系统媒体音量，也可在「设置 → 播放」选择应用内播放音量。桌面触屏的右侧滑动继续调节播放器音量。详见[播放器滑动亮度与音量](validation/fullscreen-swipe-controls.md)。
 
 2026-10-25 播放器移除顶部标题及空降片段状态；Android 单／双标签在播放控件中显示返回／主页，其他平台单／双标签放在顶部导航行，多标签统一隐藏这两个按钮。主页分别恢复播放前页面或聚焦浏览窗口；UGC 右上显示服务端正在观看人数。来源、普通／全屏及刷新／取消边界见 [顶部导航与人数](validation/player-top-navigation.md)。
 
@@ -171,6 +171,9 @@ Windows 和 Android 按当前显示设备选择 HDR 视频面，由播放器处�
 2026-11-13 扩展直播投屏，按接收端声明的 Bilibili 服务能力交接内容 ID、播放位置与弹幕偏好，电视自行取流和弹幕；普通 DLNA 保留原点播地址交接，直播优先 AVC HLS。扩展报文不携带账号凭据，写命令不自动重放，SOAP／旧式 TCP NVA 的实现范围及实机未验收项见同一[投屏记录](validation/dlna-casting.md)。
 
 2026-11-14 修复云视听加载失败回归：默认重新使用完整媒体直链，保留直播投屏；身份投屏和电视弹幕改为当前面板主动开启的实验模式，模式改变后显式重投，避免服务声明触发未经实机验证的默认行为。原因与验证见[修复记录](validation/casting-compatibility-regression-2026-11-14.md)。
+
+2026-12-06 起，确认交接后由原播放页持有投屏会话，普通／全屏均显示独立遥控页；设备选择器只负责发现与交接。进度、画质和播放状态使用电视或当前投屏媒体的回报。远端选集和自动播放从电视当前条目计算，不改变本机页面选择，不上报为本地播放进度。2026-12-07 起普通 DLNA 与云视听兼容设备统一沿用 BiliSail 的播放模式。遥控器跳转时先显示操作目标，收到电视进度再完成确认；连播只使用接收端的结束证据。[投屏遥控与连播](validation/casting-remote-player.md)
+
 
 同日继续修正实验模式：按官方云视听 1.8.9 接收逻辑补齐身份取流开关、初始弹幕状态和秒单位协议标识，避免身份 URI 被降级成空直链。默认模式保持不变，身份模式的接收端连播行为与实机验证边界见[后续修复](validation/casting-danmaku-receiver-1.8.9-2026-11-14.md)。
 
@@ -472,6 +475,8 @@ M4 复用 PlaybackResolver 的轨道选择，下载走独立 `TransferEngine`；
 Android 初期只承诺前台下载与重启恢复；后台持续下载必须另做系统服务和权限验证。macOS 目录授权、Windows 文件占用、磁盘不足、跨盘移动、取消清理都需要平台测试。
 
 ## 8. 后端验收与诊断
+
+自 2026-12-05 起，在线点播和直播根据原生缓存欠载情况选择备线，点播自动模式可短期降低异常主机组合的优先级。适用条件、恢复预算和受控回归见[线路选择与缓冲恢复](validation/native-route-recovery-2026-12-05.md)。
 
 2026-11-15：Android `1.2.9+7` 现场日志区分了两次真实原生缓存耗尽与一次仍有约 40.7 秒估计缓存的重开；后者缺少发起原因，不能直接归为网络或解码异常。修复静默预读探测在原生 idle 后未取消、向后跳转仍沿用旧缓存终点的误恢复边界，补充预读读错／停滞与音频解码失败的固定原因日志。独立回归证据、现场归因限制与 Android 实机未测项见[专项记录](validation/android-rebuffer-reload-2026-11-15.md)。
 

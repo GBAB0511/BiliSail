@@ -32,6 +32,7 @@ import 'video_output.dart';
 final class MediaKitBackend
     implements
         PlaybackBackend,
+        NativeCacheReader,
         ReusablePlaybackBackend,
         PlaybackCacheControl,
         AndroidAudioOutputControl {
@@ -72,7 +73,7 @@ final class MediaKitBackend
   NativeLoadObserver? _nativeLoad;
   Future<NativeLoadObserver>? _attachingLoad;
   NativeAudioGain? _audioGain;
-  WindowsDolbyOutput? _dolbyOutput;
+  DesktopDolbyOutput? _dolbyOutput;
   AppleJocOutput? _appleJocOutput;
   Future<mk.Player>? _creating;
   Future<void>? _disposal;
@@ -95,6 +96,9 @@ final class MediaKitBackend
   bool _networkOpenError = false;
   NativeErrorSummary? _fatalLiveRead;
   NativeBufferingDiagnostics? _bufferDiagnostics;
+  NativePlaybackSampler? _cacheSampler;
+  @override
+  Future<NativePlaybackState?> sampleCache() async => _cacheSampler?.sample();
   DiagnosticSourceKind? diagnosticSourceKind;
   NativeReadinessStage? get readinessStage => _readinessStage;
   double get appliedAudioGainDb => _audioGain?.gainDb ?? 0;
@@ -326,6 +330,12 @@ final class MediaKitBackend
     final vo = identifier(await read('current-vo'));
     final targetTransfer = identifier(await read('video-target-params/gamma'));
     final outputMatrix = identifier(await read('video-out-params/colormatrix'));
+    final dolbyFrame = usesAppleMetalOutput || Platform.isLinux
+        ? await read('bilisail-dovi-frame')
+        : null;
+    final dolbyGuard = usesAppleMetalOutput
+        ? await read('bilisail-vt-dovi')
+        : null;
     final buffer = double.tryParse(await read('audio-buffer') ?? '');
     final autosync = int.tryParse(await read('autosync') ?? '');
     final version = await read('mpv-version');
@@ -341,6 +351,10 @@ final class MediaKitBackend
       'nativeHdrSurface': _videoOutput.hasHdrOutput,
       'targetTransfer': targetTransfer,
       'videoOutputMatrix': outputMatrix,
+      if (usesAppleMetalOutput) 'videoToolboxDolbyGuard': dolbyGuard == 'yes',
+      if (dolbyFrame != null &&
+          RegExp(r'^-?[0-9]+\.[0-9]{6}/[0-9a-f]{64}$').hasMatch(dolbyFrame))
+        'dolbyFrame': dolbyFrame,
       'requestedAudioBufferSeconds': buffer?.isFinite == true ? buffer : null,
       'autosync': autosync,
       'androidSurfaceSize':
@@ -626,6 +640,12 @@ final class MediaKitBackend
         : null;
     final fileOptions = {
       if (appleJoc != null) 'audio-spdif': appleJoc.option,
+      // The native guard reads the selected track's profile before its first
+      // frame enters the VO. This also covers paused and preloaded sources.
+      if (Platform.isLinux &&
+          !audioOnly &&
+          player.getProperty('user-data/bilisail-renderer') == '"gpu-next"')
+        'bilisail-linux-dovi': 'yes',
       'force-media-title': 'BiliSail',
       'user-agent': ?liveHeaders?.userAgent,
       'referrer': ?liveHeaders?.referer,
@@ -765,11 +785,26 @@ final class MediaKitBackend
         'DASH audio track did not become ready.',
       );
     }
-    if (Platform.isWindows &&
+    if ((Platform.isWindows || Platform.isLinux) &&
         !plan.silent &&
         !plan.live &&
         isDolbyDigitalPlus(player.getProperty('current-tracks/audio/codec'))) {
-      final output = _dolbyOutput = WindowsDolbyOutput(
+      final output = _dolbyOutput = DesktopDolbyOutput(
+        probe: Platform.isLinux
+            ? () async {
+                if (await player.getPropertyAsync('current-ao') != 'pulse') {
+                  return false;
+                }
+                final value = await player.getPropertyAsync(
+                  'bilisail-hdmi-eac3',
+                );
+                return switch (value) {
+                  'yes' => true,
+                  'no' => false,
+                  _ => null,
+                };
+              }
+            : null,
         write: (name, value) => _setAudioTransport(player, name, value),
         isCurrent: () =>
             !_disposed && _generation == generation && !operation.isCancelled,
@@ -822,7 +857,7 @@ final class MediaKitBackend
         // final frame is rendered. Preserve that native ordering on resume.
         await confirmVideo(operation);
         if (!options.play && !options.preload && !_requiresVideoColorMapping) {
-          await operation.wait(_videoOutput.videoFramePresented);
+          await _videoOutput.waitForPresentation(operation);
         }
       }
       final duration = player.state.duration;
@@ -890,9 +925,8 @@ final class MediaKitBackend
       await operation.wait(_videoOutput.presentHdrIfSupported());
       if (!_videoOutput.hasNativeSurface) {
         try {
-          _requiresVideoColorMapping = configureNativeVideoColor(
-            read: player.getProperty,
-            write: player.setProperty,
+          _requiresVideoColorMapping = _videoOutput.configureAppleTextureColor(
+            player,
             codecHint: _appleCodecHint,
           );
         } on Object {
@@ -961,7 +995,7 @@ final class MediaKitBackend
       _waitForDecodedAudio(_player!, _generation, operation);
   @override
   Future<void> confirmPresentation(PlaybackOperation operation) async {
-    await operation.wait(_videoOutput.videoFramePresented);
+    await _videoOutput.waitForPresentation(operation);
     await operation.wait(_videoOutput.presentHdrIfSupported());
     operation.check();
     // The first visible preview or foreground handoff can now use the full
@@ -1077,7 +1111,9 @@ final class MediaKitBackend
       }
     }
 
-    final sampler = NativePlaybackSampler(player.getPropertyAsync);
+    final sampler = _cacheSampler = NativePlaybackSampler(
+      player.getPropertyAsync,
+    );
     if (onDiagnostic != null) {
       _bufferDiagnostics = NativeBufferingDiagnostics(
         sampler: sampler,

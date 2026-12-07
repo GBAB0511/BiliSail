@@ -1,7 +1,7 @@
 name: bilisail
 description: BiliSail, a cross-platform third-party Bilibili client focused on the viewing experience, built with Flutter.
 publish_to: none
-version: 1.3.2+3
+version: 1.3.2+8
 
 environment:
   sdk: '>=3.14.0 <4.0.0'
@@ -57,12 +57,12 @@ dependency_overrides:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit
-      ref: 6228584f2dbfca538a09a165fddb4a78ad538def
+      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
   media_kit_video:
     git:
       url: https://github.com/CKopoer/media-kit.git
       path: media_kit_video
-      ref: 6228584f2dbfca538a09a165fddb4a78ad538def
+      ref: 679e6c07ae560a1cafde48f1a671de99b29d3891
 
 dev_dependencies:
   flutter_lints: 6.0.0

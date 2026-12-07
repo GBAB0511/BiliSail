@@ -2,21 +2,19 @@ import 'package:bili_player/bili_player.dart';
 
 import '../../../domain/app_failure.dart';
 import '../domain/playback_repository.dart';
+import 'vod_route_health.dart';
 
 /// Selects the actual CDN line and media tracks for one resolved request.
-({ResolvedMediaSource source, int liveLineIndex, bool hasVodBackup})
-selectPlaybackSource(
+({ResolvedMediaSource source, int liveLineIndex}) selectPlaybackSource(
   PlaybackMedia resolved, {
   required bool requestedAudioOnly,
   required bool isLive,
   required int requestedLiveLine,
-  bool useVodBackup = false,
+  VodRoute? vodRoute,
 }) {
   final policy = MediaRequestPolicy(headers: resolved.headers);
   final audio = resolved.audio;
-  final audioBackup = audio?.urls.elementAtOrNull(1);
-  final audioUri =
-      (useVodBackup ? audioBackup : null) ?? audio?.urls.firstOrNull;
+  final audioUri = vodRoute?.audio ?? audio?.urls.firstOrNull;
   final audioTrack = audio != null && audioUri != null
       ? MediaTrack(
           uri: audioUri,
@@ -34,7 +32,6 @@ selectPlaybackSource(
     return (
       source: ProgressiveSource(audioTrack, isAudioOnly: true),
       liveLineIndex: 0,
-      hasVodBackup: audioBackup != null,
     );
   }
   if (resolved.video.urls.isEmpty) {
@@ -53,14 +50,13 @@ selectPlaybackSource(
       ? requestedLiveLine
       : 0;
   final video = MediaTrack(
-    uri: !isLive && useVodBackup && resolved.video.urls.length > 1
-        ? resolved.video.urls[1]
-        : resolved.video.urls[liveLineIndex],
+    uri: vodRoute?.video ?? resolved.video.urls[liveLineIndex],
     requestPolicy: policy,
     codec: resolved.video.codec,
     embeddedAudioCodec: resolved.video.embeddedAudioCodec,
     bandwidth: resolved.video.bandwidth,
     isHdr: resolved.isHdr,
+    isDolbyVision: resolved.isDolbyVision,
   );
   final source = switch (resolved.kind) {
     PlaybackMediaKind.dash => DashPairSource(
@@ -73,12 +69,5 @@ selectPlaybackSource(
     PlaybackMediaKind.liveFlv ||
     PlaybackMediaKind.progressive => ProgressiveSource(video, isLive: isLive),
   };
-  return (
-    source: source,
-    liveLineIndex: liveLineIndex,
-    hasVodBackup:
-        !isLive &&
-        (resolved.video.urls.length > 1 ||
-            (source is DashPairSource && audioBackup != null)),
-  );
+  return (source: source, liveLineIndex: liveLineIndex);
 }
