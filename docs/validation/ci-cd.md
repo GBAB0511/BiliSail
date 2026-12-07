@@ -6,14 +6,17 @@
 
 ## 入口与分工
 
-- [CI](../../.github/workflows/ci.yml)：替换原来的 `windows.yml`；分支 push、PR、手动运行时执行检查及构建，也供 Release 复用。
+> 2026-12-08：测试作业与测试基建已整体移除，工作流只保留 release 构建链路。`ci.yml` 不再对分支 push／PR 自动运行，只作为被调用的构建引擎。删除清单与当前工作流分工见[测试与 Actions 清理](cleanup-tests-and-actions-2026-12-08.md)。
+
+- [CI](../../.github/workflows/ci.yml)：Release 构建引擎，仅提供 `workflow_call` 与 `workflow_dispatch`；不再响应 push／PR。作业为 `prepare`、`native-mux`（封装原生组件准备）和平台构建矩阵（`build` 依赖前两者）。
+- [Android 自动发布](../../.github/workflows/android-release.yml)：push 到 `main`／`master` 或手动运行时，以 `ci.yml` 只构建 Android arm64 release APK，成功后创建带 APK 的 GitHub Release 并发送邮件通知（含 Release 页面与直链下载地址）。
 - [Release preview](../../.github/workflows/release.yml)：在 Actions 页面手动运行；可选择五个平台，并可按目标复用同提交、同版本且已通过检查与构建的 CI 产物，只补建缺少的目标。全部所选构建通过后，将完整产物汇总上传为单个 Actions ZIP artifact，再创建 **draft + prerelease** 并上传安装包、签名公钥证书、汇总 ZIP、校验文件与第三方说明。不会自动公开发布。
-- [检查脚本](../../tool/check.ps1)：本地默认检查根应用和四个独立包；CI 在 Ubuntu 使用 PowerShell 7，分别执行 `Lint`、四份 `RootTests` 分片和 `PackageTests`。格式检查覆盖根应用与各包，根分析统一扫描子包，故分析前仍安装所有包的开发依赖。`-EnforceLockfile` 要求 pub 使用提交的锁文件及内容哈希。
+- [检查脚本](../../tool/check.ps1)：本地格式与静态分析入口。格式检查覆盖根应用与各包，`flutter analyze` 只扫描 `lib` 与 `packages/*/lib`（`tool/validation` 的手动驱动依赖已移除的开发依赖，不在分析范围内）。测试已整体移除，脚本不再包含测试阶段。`-EnforceLockfile` 要求 pub 使用提交的锁文件及内容哈希。
 - [构建打包脚本](../../tool/build-release.ps1)：各平台使用对应主机生成预览包，缺文件、原生命令失败、签名失败立即停止。已有同目标输出目录时拒绝覆盖，重新本地构建前先将其移走。
 
 | 任务 | Runner | 产物与边界 |
 | --- | --- | --- |
-| 版本解析、静态检查、根测试分片与包测试 | `ubuntu-24.04` | 无需真实账号；独立 mux 任务覆盖封装原生测试，不自动运行在线或原生播放集成测试 |
+| 版本解析与封装原生组件准备 | `ubuntu-24.04` | 无需真实账号、不跑测试；`native-mux` 只从缓存或上游产物恢复校验后的 mux 组件 |
 | Android | `ubuntu-24.04`，Temurin JDK 17 | 仅 arm64 的 release APK；正常构建复用固定 keystore，PR 使用临时预览签名 |
 | Windows x64 | `windows-2022`，Visual Studio C++ / Windows SDK / .NET 8 / WiX 6.0.2 | 同时提供 x64 MSIX、MSI 和 EXE 安装包；全部包含完整原生 DLL/data 及 VC++ runtime |
 | Windows ARM64 | `windows-11-arm`，Visual Studio ARM64 / Windows SDK / WiX 6.0.2 | ARM64 MSIX、MSI 和 EXE，独立 mux／媒体 SDK／VC++ runtime；打包前检查全部 EXE／DLL 的 PE 架构 |
@@ -873,3 +876,31 @@ Windows x64／Flutter 3.47.6 的 `tool/check.ps1 -EnforceLockfile` 完整通过�
 新增 [CMake 安装回归](../../tool/test_linux_cmake_install.py)，复用完整的生产 `CMakeLists.txt`，以本地 Flutter／GTK／插件夹具替代外部依赖，覆盖正常配置、插件配置首次失败后重试／再次配置，以及自定义安装前缀跨重试保留。用例在执行安装前先核对缓存中的前缀，防止回归时写入系统目录；随后检查临时目录中的主程序、库和资源。既有 CI 的 `test_linux_*.py` 步骤自动包含这三项测试。
 
 按用户要求，本轮不运行本地回归、完整检查或构建；新增用例尚未执行，修复后的实际 Linux 构建、AppImage／Flatpak 打包及设备验证仍待后续 CI／设备确认。仅检查本次差异与 `git diff --check`，没有推送或重跑远端任务。
+
+## 2026-12-08：Android 自动发布与 Lint 失败根因
+
+### 反复失败的根因
+
+仓库 2026-12-04 的测试基建清理提交删除了 `flutter_driver`、`integration_test` 等开发依赖，但 `tool/validation/*_driver.dart` 等手动验证脚本仍引用它们。[检查脚本](../../tool/check.ps1) 原先执行裸 `flutter analyze --no-pub`，会扫描 `tool/`，因此 Lint 阶段稳定报出 42 个 `uri_does_not_exist`／`undefined_identifier` 错误。
+
+[CI 工作流](../../.github/workflows/ci.yml) 的 `build` 作业依赖 `lint`，Lint 失败后所有平台构建都被跳过，`Build <target>` 始终是 skipped，Android 打包链路在此期间从未真正执行。远端 CI #1–#4 均因此失败，失败点在 `Format and analyze`，而不是应用代码编译。
+
+现改为按 [AGENTS.md](../../AGENTS.md) 已登记的验证口径分析应用与各包库：`flutter analyze --no-pub lib packages/<name>/lib`，不再扫描依赖已删除的手动脚本目录。`test/`、`integration_test/` 与各包 `test/` 保持删除状态，未恢复测试基建。
+
+### 新增 Android 自动发布
+
+[android-release.yml](../../.github/workflows/android-release.yml) 在推送到 `main`／`master` 或手动运行时执行：
+
+- `build` 作业复用 CI 工作流，仅启用 `enable_android`，其余平台关闭；沿用其 JDK、Gradle 缓存、NDK、mux 组件、release keystore 签名与产物校验。
+- `publish` 作业下载 `BiliSail-android-arm64-<version>-packages` 产物，定位 APK 与 `.sha256`，以 `android-<version>-<run_number>` 为标签创建正式 Release（`--latest`），附源码提交、运行链接与直链说明。
+- 邮件步骤使用 `dawidd6/action-send-mail`，标题含版本，正文含 Release 页面与 APK 直链。
+
+标签带运行序号，同一版本重复推送不会与既有标签冲突。邮件附件不使用 APK 本体，避免超出常见邮箱限制；正文给出 Release 直链。
+
+### 需要的仓库配置
+
+Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`（沿用既有 CI 签名配置）；邮件 `MAIL_SERVER`、`MAIL_PORT`、`MAIL_USERNAME`、`MAIL_PASSWORD`、`MAIL_TO`（或手动输入收件地址），可选 `MAIL_SECURE`、`MAIL_FROM`、`RELEASE_NOTIFY_EMAIL`。`MAIL_SERVER` 为空时跳过发信并输出 warning，Release 仍正常发布。
+
+### 未验证边界
+
+本次修改后只做了本地静态分析、锁文件严格解析与本地 Android release 打包验证；远端 Android 打包、Release 创建与发信尚未在 GitHub 上实际运行。CI 的 `push` 触发仍会为所有平台各跑一遍，与自动发布工作流存在重复构建，是否收敛为仅 PR／手动触发待用户决定。

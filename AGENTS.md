@@ -130,16 +130,16 @@
 
 ## 检查与交付
 
-格式、静态分析与打包边界脚本统一走 Lint 阶段；测试阶段已停用（见文末「测试目录已移除」）：
+格式与静态分析统一走 [检查脚本](tool/check.ps1)；测试已整体移除（见文末「测试目录已移除」）：
 
 ```powershell
-.\tool\check.ps1 -Stage Lint
+.\tool\check.ps1
 
 # 依赖已解析且此次未变更时可跳过 pub get
-.\tool\check.ps1 -Stage Lint -SkipPub
+.\tool\check.ps1 -SkipPub
 
-# 与 CI 一致，验证锁文件可复现解析
-.\tool\check.ps1 -Stage Lint -EnforceLockfile
+# 验证锁文件可复现解析
+.\tool\check.ps1 -EnforceLockfile
 ```
 
 - 直接跑静态分析：`flutter analyze lib packages/bili_api/lib packages/bili_player/lib packages/bili_danmaku/lib packages/bili_mux/lib`，约 2-6 秒。
@@ -155,7 +155,9 @@
 ## 测试目录已移除（2026-12-03，硬约束）
 
 - 用户要求停止在测试上消耗时间。根 `test/`、`integration_test/`、`packages/*/test/` 已整体删除，`flutter test` 现在直接报 `Test directory "test" not found` 退出。
-- **不要重新创建测试目录、不要补写测试、不要运行 `flutter test` / `dart test` / `tool/check.ps1` 的 RootTests、PackageTests 阶段**，也不要为「恢复测试基建」重建 `test/flutter_test_config.dart`。
+- 2026-12-08 进一步清除了残留的测试支撑物：`tool/test-*`／`tool/test_*.py` 自检脚本、`tool/native_tests/`、`tool/fixtures/`、`android/app/src/test/` 与 bili_mux 的测试构建脚本均已删除。`tool/test-windows-installer-packages.ps1` 例外保留，它是 Windows 打包流程的产物校验步骤。
+- 同轮删除了 8 个无法自洽的 `tool/validation` 驱动（`*_driver.dart`、`mini_player_preview.dart`、`narrow_primary_switch_profile.dart`），它们依赖已移除的 `flutter_driver`／`integration_test` 或已删除的 `test/support/*`。`scroll_to_top_profile.dart` 保留，仅移除过时的 `onRefresh` 参数。`tool/validation` 现无分析错误。
+- **不要重新创建测试目录、不要补写测试、不要恢复上述自检脚本**，也不要为「恢复测试基建」重建 `test/flutter_test_config.dart`。
 - 验证口径改为：`flutter analyze lib packages/*/lib` → 构建 → 连设备时安装启动实机确认。禁止用 `analyze lib test`（目录不存在）。
 - 删除前全量备份在仓库外 `~/BiliSail-tests-backup/tests-2026-12-03.tar.gz`（646 条目）。仅在用户明确要求恢复时才解包，恢复后本约束自动失效。
 - 删除时的实测依据：426 个根测试文件 + 64 个集成测试 + 46 个包测试、约 20.5 万行、4800+ 用例；全量跑到 7 分 14 秒仍未结束且已累积 170 条既有失败，是任务耗时的主要来源。

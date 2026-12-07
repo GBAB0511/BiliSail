@@ -124,6 +124,7 @@
 | [应用图标](../assets/branding/README.md) | 小电视与船帆角标、保留候选方案、官网参考和平台资源 |
 | [应用图标切换](validation/app-icon-switching.md) | 哔帆／原始小电视、各平台生效范围、持久化与验证边界 |
 | [CI/CD 与安装包](validation/ci-cd.md) | GitHub Actions 五端构建、Android 固定签名、Windows 安装包、macOS arm64／Intel x64 DMG、iOS 未签名 IPA、Linux Flatpak／AppImage 与预览 Release 草稿 |
+| [测试与 Actions 清理](validation/cleanup-tests-and-actions-2026-12-08.md) | 测试代码／配置／依赖移除、仅保留 release 构建工作流、`tool/` 保留清单与 `tool/validation` 报错说明 |
 | [iOS 与 Linux 平台接入](validation/ios-linux.md) | iOS 未签名 IPA、Linux Flatpak／AppImage、原生封装、网页登录限制及未验收项 |
 | [近期三项界面修复与发布验收](validation/ui-fixes-release-2026-10-09.md) | 顶部标签跟随、点击控件鼠标保护、滑动封面保留的 Windows 构建与测试 |
 | [macOS 发布启动与安全存储](validation/macos-release-startup.md) | ad-hoc 权限约束、传统 Keychain、同产物启动／跨进程凭据验证与升级验收 |
