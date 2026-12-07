@@ -1,0 +1,157 @@
+name: Android release
+
+# 推送到主分支时构建 Android arm64 APK，发布到 GitHub Release，并邮件通知下载链接。
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      notify_email:
+        description: '邮件收件地址（留空则使用 secret RELEASE_NOTIFY_EMAIL）'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Android APK
+    # 复用 CI 里的 Android 打包链路：JDK、Gradle 缓存、mux 组件、签名与产物校验
+    # 都已在该工作流内实现，这里只启用 Android 目标。
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      enable_android: true
+      enable_windows: false
+      enable_macos: false
+      enable_ios: false
+      enable_linux: false
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  publish:
+    name: Publish release and notify
+    needs: build
+    if: ${{ needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # Actions artifacts of this run are read through the Actions API.
+      actions: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      apk_url: ${{ steps.release.outputs.apk_url }}
+      page_url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: BiliSail-android-arm64-${{ needs.build.outputs.version }}-packages
+          path: android-packages
+          merge-multiple: true
+
+      - name: Locate APK and checksum
+        id: assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find android-packages -maxdepth 1 -name '*.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "::error::No APK found in the Android artifact."
+            find android-packages -maxdepth 2 -type f || true
+            exit 1
+          fi
+          echo "apk_path=$apk" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$(basename "$apk")" >> "$GITHUB_OUTPUT"
+          sha="$(find android-packages -maxdepth 1 -name "$(basename "$apk").sha256" -print -quit)"
+          if [[ -n "$sha" ]]; then echo "sha_path=$sha" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Create GitHub release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          APK_PATH: ${{ steps.assets.outputs.apk_path }}
+          APK_NAME: ${{ steps.assets.outputs.apk_name }}
+          SHA_PATH: ${{ steps.assets.outputs.sha_path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="android-${VERSION}-${RUN_NUMBER}"
+          page_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+          apk_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}/${APK_NAME}"
+          {
+            echo "BiliSail ${VERSION} Android arm64 APK，由 \`${GITHUB_REF_NAME}\` 分支提交自动构建。"
+            echo
+            echo "- 提交：${GITHUB_SHA}"
+            echo "- 运行：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- 安装包：${APK_NAME}"
+            echo "- 直链：${apk_url}"
+            echo
+            echo "APK 使用仓库配置的 release keystore 签名；包旁附 SHA-256 校验文件。"
+          } > release-notes.md
+          files=("$APK_PATH")
+          if [[ -n "${SHA_PATH:-}" ]]; then files+=("$SHA_PATH"); fi
+          gh release create "$tag" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "BiliSail ${VERSION} Android" \
+            --notes-file release-notes.md \
+            --latest
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "apk_url=$apk_url" >> "$GITHUB_OUTPUT"
+          echo "page_url=$page_url" >> "$GITHUB_OUTPUT"
+
+      - name: Detect email configuration
+        id: mailconfig
+        shell: bash
+        env:
+          MAIL_SERVER: ${{ secrets.MAIL_SERVER }}
+        run: |
+          if [[ -n "${MAIL_SERVER:-}" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release published but no email was sent: secret MAIL_SERVER is empty."
+          fi
+
+      - name: Send email notification
+        id: mail
+        continue-on-error: true
+        if: ${{ steps.mailconfig.outputs.configured == 'true' }}
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.MAIL_SERVER }}
+          server_port: ${{ secrets.MAIL_PORT }}
+          secure: ${{ secrets.MAIL_SECURE || 'true' }}
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          from: ${{ secrets.MAIL_FROM || secrets.MAIL_USERNAME }}
+          to: ${{ inputs.notify_email || secrets.RELEASE_NOTIFY_EMAIL }}
+          subject: '[BiliSail] Android 包已生成 ${{ needs.build.outputs.version }}'
+          body: |
+            BiliSail ${{ needs.build.outputs.version }} 的 Android arm64 APK 已构建并发布。
+
+            版本：${{ needs.build.outputs.version }}
+            分支：${{ github.ref_name }}
+            提交：${{ github.sha }}
+            运行记录：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            下载页：${{ steps.release.outputs.page_url }}
+            APK 直链：${{ steps.release.outputs.apk_url }}
+
+            该包使用仓库配置的 release keystore 签名，Release 页面附有 SHA-256 校验文件。
