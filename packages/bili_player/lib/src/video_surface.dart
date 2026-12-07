@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -7,19 +6,6 @@ import 'mobile_screen_wake_lock.dart';
 import 'player_contract.dart';
 import 'video_composition.dart';
 import 'video_output.dart';
-
-/// How long the surface holds a size while its container keeps resizing.
-///
-/// Collapsing the information tabs animates the player height over many
-/// consecutive frames. For a portrait source that height swing is large, and
-/// each intermediate layout re-runs media-kit's `FittedBox`, resampling the
-/// decoded texture on the GPU. Waiting for the burst to settle collapses it
-/// into a single resize and removes the portrait-only flicker.
-const _sizeSettleDuration = Duration(milliseconds: 90);
-
-/// Smallest size change, in physical pixels, worth relaying to the output.
-/// Sub-pixel jitter from a scroll or toolbar animation is ignored.
-const _minimumPhysicalDelta = 2.0;
 
 /// Keeps presentation independent of the native player and its controller.
 final class VideoSurface extends StatefulWidget {
@@ -55,13 +41,9 @@ final class VideoSurface extends StatefulWidget {
 
 final class _VideoSurfaceState extends State<VideoSurface> {
   final Object _owner = Object();
+  int _layoutRevision = 0;
+  ({double width, double height, double dpr})? _lastLayout;
   VideoOutput? _output;
-
-  /// The size currently given to the child surface. Held across a resize burst
-  /// so the decoded texture is not resampled on every intermediate frame.
-  Size? _presentedSize;
-  double _presentedDpr = 1;
-  Timer? _settleTimer;
   StreamSubscription<PlaybackSnapshot>? _wakeLockSubscription;
 
   static VideoOutput? _resolve(VideoSurface widget) {
@@ -86,9 +68,8 @@ final class _VideoSurfaceState extends State<VideoSurface> {
     if (outputChanged) {
       _output?.detach(_owner);
       _output = output;
-      _presentedSize = null;
-      _settleTimer?.cancel();
-      _settleTimer = null;
+      _layoutRevision++;
+      _lastLayout = null;
       _output?.attach(_owner);
     }
     if (oldWidget.keepScreenOn != widget.keepScreenOn ||
@@ -131,55 +112,10 @@ final class _VideoSurfaceState extends State<VideoSurface> {
 
   @override
   void dispose() {
-    _settleTimer?.cancel();
-    _settleTimer = null;
+    _layoutRevision++;
     _stopWatchingWakeLock();
     _output?.detach(_owner);
     super.dispose();
-  }
-
-  /// Debounces the target size. The first layout applies at once; every later
-  /// burst waits for the container to settle before the child is resized.
-  void _scheduleResize(double width, double height, double dpr) {
-    final presented = _presentedSize;
-    final output = _output;
-    if (output == null) return;
-    if (presented == null) {
-      _presentedSize = Size(width, height);
-      _presentedDpr = dpr;
-      output.updateViewport(
-        _owner,
-        logicalWidth: width,
-        logicalHeight: height,
-        devicePixelRatio: dpr,
-      );
-      return;
-    }
-    // A DPI change relocates every physical pixel even at the same logical
-    // size, so it must re-apply. Otherwise ignore a change smaller than a
-    // couple of physical pixels: that is layout jitter, not a visible resize.
-    final deltaX = (width - presented.width) * dpr;
-    final deltaY = (height - presented.height) * dpr;
-    if (dpr == _presentedDpr &&
-        math.sqrt(deltaX * deltaX + deltaY * deltaY) < _minimumPhysicalDelta) {
-      return;
-    }
-    _settleTimer?.cancel();
-    final targetOutput = output;
-    _settleTimer = Timer(_sizeSettleDuration, () {
-      _settleTimer = null;
-      if (!mounted || !identical(_output, targetOutput)) return;
-      setState(() {
-        _presentedSize = Size(width, height);
-        _presentedDpr = dpr;
-      });
-      output.updateViewport(
-        _owner,
-        logicalWidth: width,
-        logicalHeight: height,
-        devicePixelRatio: dpr,
-      );
-    });
   }
 
   @override
@@ -194,24 +130,25 @@ final class _VideoSurfaceState extends State<VideoSurface> {
           width > 0 &&
           height > 0) {
         final dpr = View.of(context).devicePixelRatio;
-        _scheduleResize(width, height, dpr);
+        final layout = (width: width, height: height, dpr: dpr);
+        if (layout != _lastLayout) {
+          _lastLayout = layout;
+          final revision = ++_layoutRevision;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || revision != _layoutRevision) return;
+            output.updateViewport(
+              _owner,
+              logicalWidth: width,
+              logicalHeight: height,
+              devicePixelRatio: dpr,
+            );
+          });
+        }
       }
-      final size = _presentedSize;
-      final child = output == null
+      return output == null
           ? const ColoredBox(color: Color(0xFF000000))
           : VideoCompositionScope.of(context)
                 .buildVideoSurface(context, output);
-      // Center a held size so a container that is still animating only shows a
-      // letterbox instead of resampling the texture on every intermediate frame.
-      if (size == null) return child;
-      return Align(
-        alignment: Alignment.center,
-        child: SizedBox(
-          width: size.width / widget.paintScale,
-          height: size.height / widget.paintScale,
-          child: child,
-        ),
-      );
     },
   );
 }
